@@ -38,6 +38,7 @@ function Find-Tool([string]$Name,[string]$Preferred) {
 function Find-Python {
     $ErrorActionPreference = 'Continue'
     $candidates = New-Object 'System.Collections.Generic.List[string]'
+    $candidates.Add((Join-Path $tools 'Python312\tools\python.exe'))
     $candidates.Add((Join-Path $tools 'Python\python.exe'))
     foreach ($launcher in @(Get-Command py.exe -CommandType Application -ErrorAction SilentlyContinue)) {
         if ($launcher.Source -like '*\WindowsApps\*') { continue }
@@ -72,13 +73,41 @@ function Find-Python {
     foreach ($exe in @($candidates | Select-Object -Unique)) {
         if ($exe -like '*\WindowsApps\*' -or -not (Test-Path -LiteralPath $exe -PathType Leaf)) { continue }
         try {
-            $result = & $exe -c 'import sys,struct,platform; assert sys.version_info >= (3,11) and struct.calcsize("P")==8 and platform.machine().upper() in ("AMD64","X86_64"); print(sys.executable)' 2>$null
+            $result = & $exe -c 'import sys; assert sys.version_info >= (3,11) and sys.maxsize > 2**32; print(sys.executable)' 2>$null
             if ($LASTEXITCODE -eq 0 -and $result) {
                 return [string]($result | Select-Object -Last 1)
             }
         } catch { Write-Verbose "Python candidate unavailable: $exe" }
     }
     return $null
+}
+function Get-BuildPython {
+    $found = Find-Python
+    if ($found) { return $found }
+    # Official CPython NuGet distribution is designed for build/CI machines.
+    # Avoid Winget's installed-product detection and do not change system Python.
+    $destination = Join-Path $tools 'Python312'
+    $exe = Join-Path $destination 'tools\python.exe'
+    $id = [Guid]::NewGuid().ToString('N')
+    $archive = Join-Path $tools ("python-3.12.10-$id.zip")
+    $extract = Join-Path $tools ("python-stage-$id")
+    $url = 'https://api.nuget.org/v3-flatcontainer/python/3.12.10/python.3.12.10.nupkg'
+    Write-Host "No usable Python found. Downloading official isolated CPython 3.12.10 x64 to D:." -ForegroundColor Cyan
+    Invoke-WebRequest -UseBasicParsing -Uri $url -OutFile $archive
+    Expand-Archive -LiteralPath $archive -DestinationPath $extract
+    $candidate = Join-Path $extract 'tools\python.exe'
+    if (-not (Test-Path -LiteralPath $candidate -PathType Leaf)) { throw 'Official NuGet archive did not contain tools\python.exe.' }
+    Run $candidate @('-E','-c','import sys; assert sys.version_info[:3] == (3,12,10) and sys.maxsize > 2**32; print(sys.version)') | Out-Host
+    if (Test-Path -LiteralPath $destination) {
+        $backup = "$destination.previous-$id"
+        Move-Item -LiteralPath $destination -Destination $backup
+        Write-Host "Preserved previous Python directory: $backup"
+    }
+    Move-Item -LiteralPath $extract -Destination $destination
+    if (-not (Test-Path -LiteralPath $exe -PathType Leaf)) { throw 'Isolated Python executable missing after extraction.' }
+    Run $exe @('-E','-c','import sys; assert sys.version_info[:3] == (3,12,10) and sys.maxsize > 2**32') | Out-Host
+    Remove-Item -LiteralPath $archive -Force
+    return $exe
 }
 function Find-Git {
     $ErrorActionPreference = 'Continue'
@@ -156,20 +185,28 @@ try {
         }
     }
     $stage = 'install Windows toolchain'
+    Write-Host 'Setup revision: python-isolated-v3'
     Refresh-Path
     $git = Install-IfMissing 'Git.Git' (Join-Path $tools 'Git') { Find-Git }
-    $python = Install-IfMissing 'Python.Python.3.12' (Join-Path $tools 'Python') { Find-Python }
+    $python = Get-BuildPython
     Write-Host "Using Git: $git"
     Write-Host "Using Python: $python"
     $pythonDir = Split-Path -Parent $python
     $env:Path = (Split-Path -Parent $git) + ';' + $pythonDir + ';' + (Join-Path $pythonDir 'Scripts') + ';' + $env:Path
     Run $python @('-c','import sys; print(sys.version)')
-    $certifiCheck = & $python -c 'import importlib.util; print(int(importlib.util.find_spec("certifi") is not None))'
-    if ($LASTEXITCODE -ne 0 -or $certifiCheck -ne '1') {
-        & $python -m pip --version | Out-Host
-        if ($LASTEXITCODE -ne 0) { Run $python @('-m','ensurepip','--upgrade') }
-        Run $python @('-m','pip','install','--user','certifi')
+    $pipCheck = & $python -c 'import importlib.util; print(int(importlib.util.find_spec(''pip'') is not None))'
+    if ($LASTEXITCODE -ne 0 -or $pipCheck -ne '1') {
+        Run $python @('-m','ensurepip','--upgrade')
     }
+    $certifiCheck = & $python -c 'import importlib.util; print(int(importlib.util.find_spec(''certifi'') is not None))'
+    if ($LASTEXITCODE -ne 0 -or $certifiCheck -ne '1') {
+        if ($python -eq (Join-Path $tools 'Python312\tools\python.exe')) {
+            Run $python @('-m','pip','install','certifi')
+        } else {
+            Run $python @('-m','pip','install','--user','certifi')
+        }
+    }
+    Run $python @('-c','import certifi; print(certifi.where())')
     $vs = Find-VS
     if (-not $vs) {
         $winget = Get-Command winget.exe -CommandType Application -ErrorAction Stop
