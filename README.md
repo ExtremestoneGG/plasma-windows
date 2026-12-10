@@ -21,6 +21,8 @@ This fork adds a CPU/memory sampler, opt-in Qt GPU rendering, startup/package fi
 
 ## Start here
 
+- [One-command setup for D: (experimental; full build currently blocked)](docs/one-command-setup.md)
+
 - [Build, preview, benchmarking and recovery](docs/windows11-build-and-test.md)
 - [Performance and customization charter](docs/windows11-performance.md)
 - [Multi-monitor engineering](docs/windows11-displays.md)
