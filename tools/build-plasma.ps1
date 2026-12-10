@@ -178,7 +178,16 @@ foreach ($target in $allTargets) {
 # Craft --probe lists planned builds without performing compilation.
 Publish-Step 5 'Checking complete Qt/KDE dependency plan (no compilation)'
 Invoke-PinnedCraft (@('--probe') + $allTargets)
-Write-Host 'Dependency plan resolved; starting native compilation.'
+Write-Host 'Dependency plan resolved; checking Meson/MSVC before Qt.'
+# Meson is a normal dependency of pixman/glib/cairo; install or reuse it now
+# so that the captured-output preflight runs before their configuration.
+Invoke-PinnedCraft @('python-modules/meson')
+$craftPython = Join-Path $CraftRoot 'bin\python.exe'
+if (-not (Test-Path -LiteralPath $craftPython)) { throw 'Craft runtime Python missing.' }
+$env:VSLANG = '1033'
+$mesonRepair = Join-Path $PSScriptRoot 'repair-meson-capture.py'
+Invoke-PinnedCraft @('--run',$craftPython,$mesonRepair,$CraftRoot,'--verify')
+Write-Host 'Meson/MSVC preflight passed; resuming native compilation.'
 $done = 5
 foreach ($package in $packages) {
     Publish-Step $done "Building target: $package"
