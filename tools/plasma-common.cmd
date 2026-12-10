@@ -47,7 +47,14 @@ rem session-wide would re-route every XDG-aware application (opencode, ...)
 rem into %LOCALAPPDATA% as well, breaking data locations and making it
 rem impossible to switch between explorer and plasma without restarting apps.
 set "DBUS_SESSION_BUS_ADDRESS=tcp:host=127.0.0.1,port=12443"
-set "QT_QUICK_BACKEND=software"
+rem Keep the upstream software default until hardware rendering is validated.
+rem Opt-in only: PLASMA_RENDERER=auto lets Qt select its native backend.
+rem QSG_RHI_BACKEND may be set by the caller for controlled GPU experiments.
+if /i "%PLASMA_RENDERER%"=="auto" (
+    set "QT_QUICK_BACKEND="
+) else (
+    set "QT_QUICK_BACKEND=software"
+)
 exit /b 0
 
 rem ---------------------------------------------------------------------------

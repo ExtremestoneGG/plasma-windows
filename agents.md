@@ -1,3 +1,9 @@
+# Fork-specific direction (2026-12-10)
+
+For this fork, [the Windows 11 performance and compatibility charter](docs/windows11-performance.md) supersedes the historical target and scope in sections below. Preserve the original KDE appearance, package compatibility and upstream patch workflow. No GNOME redesign. Do not claim performance gains without benchmarks. All shell switching remains confined to disposable test VMs.
+
+---
+
 # Project: Plasma Shell for Windows
 
 ## 1. Project Goal
