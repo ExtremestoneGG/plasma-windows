@@ -173,6 +173,37 @@ function Seed-LegacyLzma {
     }
     throw 'No mirror returned the exact expected liblzma archive. Existing build files were preserved.'
 }
+function Prepare-CpythonExternals([string]$Git) {
+    # CPython 3.14.6 still builds these three vendored projects. The
+    # historical Craft recipe devendors other libraries but not these.
+    $externalRoot = Join-Path $tools 'CPythonExternals-3.14.6'
+    New-Item -ItemType Directory -Force -Path $externalRoot | Out-Null
+    $dependencies = @(
+        @{ Name='zlib-ng-2.2.4'; Commit='a502e047655c31db29601def76ad6539acacf43d'; File='zlib.h.in' },
+        @{ Name='mpdecimal-4.0.0'; Commit='48316ec025c1ebe500854c332be0a12c640c7301'; File='libmpdec\mpdecimal64vc.h' },
+        @{ Name='zstd-1.5.7'; Commit='eef946ae8cf1591c0e5cc5f43486210768647c2e'; File='lib\zstd.h' }
+    )
+    foreach ($dependency in $dependencies) {
+        $dest = Join-Path $externalRoot $dependency.Name
+        if (-not (Test-Path -LiteralPath $dest)) {
+            $stageDir = "$dest.stage-$([Guid]::NewGuid().ToString('N'))"
+            Run $Git @('clone','--depth','1','--branch',$dependency.Name,'https://github.com/python/cpython-source-deps.git',$stageDir)
+            $head = & $Git -C $stageDir rev-parse HEAD
+            if ($LASTEXITCODE -ne 0 -or $head -ne $dependency.Commit) { throw "Unexpected CPython dependency commit: $($dependency.Name)" }
+            if (-not (Test-Path -LiteralPath (Join-Path $stageDir $dependency.File))) { throw "Incomplete CPython dependency: $($dependency.Name)" }
+            Move-Item -LiteralPath $stageDir -Destination $dest
+        }
+        $head = & $Git -C $dest rev-parse HEAD
+        if ($LASTEXITCODE -ne 0 -or $head -ne $dependency.Commit) { throw "Unexpected existing CPython dependency: $dest" }
+        if (-not (Test-Path -LiteralPath (Join-Path $dest $dependency.File))) { throw "Incomplete existing CPython dependency: $dest" }
+        $dirty = & $Git -C $dest status --porcelain --untracked-files=no
+        if ($LASTEXITCODE -ne 0 -or $dirty) { throw "Modified CPython dependency: $dest" }
+    }
+    # python.props consumes EXTERNALS_DIR; keep files outside Craft's
+    # unpack directory so they survive automatic retries/rebuilds.
+    $env:EXTERNALS_DIR = $externalRoot
+    Write-Host "Verified CPython external source cache: $externalRoot"
+}
 function Find-VS {
     $where = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\vswhere.exe'
     if (-not (Test-Path $where)) { return $null }
@@ -218,7 +249,7 @@ try {
         }
     }
     $stage = 'install Windows toolchain'
-    Write-Host 'Setup revision: craft-resume-v4'
+    Write-Host 'Setup revision: cpython-externals-v5'
     Refresh-Path
     $git = Install-IfMissing 'Git.Git' (Join-Path $tools 'Git') { Find-Git }
     $python = Get-BuildPython
@@ -249,9 +280,12 @@ try {
         if (-not $vs) { throw 'MSVC v143 not discoverable; check Visual Studio Installer and restart if requested.' }
     }
     $stage = 'install KDE Craft'
+    $env:CRAFT_LOG_FILE = Join-Path $logs ('craft-' + (Get-Date -Format 'yyyyMMdd-HHmmss') + '.log')
+    Write-Host "Detailed Craft log: $env:CRAFT_LOG_FILE"
     $craftEnv = Join-Path $craftRoot 'craft\craftenv.ps1'
     if (-not (Test-Path $craftEnv)) {
         Seed-LegacyLzma
+        Prepare-CpythonExternals $git
         $partial = Join-Path $craftRoot 'craft-tmp\bin\craft.py'
         $installed = Join-Path $craftRoot 'craft\bin\craft.py'
         $settings = Join-Path $craftRoot 'etc\CraftSettings.ini'

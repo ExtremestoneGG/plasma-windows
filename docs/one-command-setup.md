@@ -15,3 +15,7 @@ The setup uses a quote-safe interpreter probe compatible with Windows PowerShell
 ## Recover an interrupted Craft bootstrap
 
 The historical Craft recipe for liblzma 5.2.3 uses an obsolete HTTP URL. The setup now preloads the exact source archive from HTTPS mirrors into Craft's download cache and checks the original pinned SHA256. No hash check is disabled. This old liblzma is retained solely for compatibility with the experimental historical bootstrap; update and security review before distributing runtime packages. If craft-tmp/bin/craft.py and etc/CraftSettings.ini exist, setup resumes the existing package transaction rather than restarting the upstream wizard (which refuses a nonempty prefix). Installed packages, downloaded archives and partial bootstrap files are preserved. Optional bootstrap shelf setup is skipped during recovery. Windows recovery still requires validation.
+
+## CPython 3.14.6 bootstrap recovery
+
+Craft's historical Python recipe still builds vendored zlib-ng, mpdecimal and zstd, but does not fetch their sources. Setup now clones the exact CPython source-deps tags and verifies their pinned commits, uses a persistent EXTERNALS_DIR (as supported by CPython PCbuild/python.props), and resumes the same bootstrap transaction. It does not replace the host Python or clear Craft's installed package database. Detailed Craft logs are directed to PlasmaLogs with a separate filename. These changes are source-reviewed but not yet tested on Windows.
