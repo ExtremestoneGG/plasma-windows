@@ -258,7 +258,7 @@ try {
     }
     Publish-Step 2 'Checking Git, Python and MSVC'
     $stage = 'install Windows toolchain'
-    Write-Host 'Setup revision: blueprint-overlap-v8'
+    Write-Host 'Setup revision: qualified-recipes-v9'
     Refresh-Path
     $git = Install-IfMissing 'Git.Git' (Join-Path $tools 'Git') { Find-Git }
     $python = Get-BuildPython
@@ -321,7 +321,7 @@ try {
     Publish-Step 4 'Craft ready; preparing pinned recipes'
     $stage = 'build'
     if ($ProbeOnly) {
-        Run $python @($craftScript,'qtbase')
+        Run $python @($craftScript,'libs/qt6/qtbase')
         $build = Join-Path $root 'PlasmaProbeBuild'
         $cmake = Get-Command cmake.exe -ErrorAction SilentlyContinue
         if (-not $cmake) {

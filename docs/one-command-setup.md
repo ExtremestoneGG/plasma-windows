@@ -31,3 +31,7 @@ The overlay reader now detects UTF-8 (including BOM), UTF-16 and UTF-32 BOMs, no
 ## Blueprint overlap recovery (V8)
 
 The bootstrap installs a newer Craft core, which now contains libs/libzstd; the historical KDE recipe tree also contains it. The Craft loader rejects the duplicate. The build preflight detects matching recipe paths in both roots, preserves the current core's recipe, and moves the redundant legacy leaf directory into `CraftRoot/plasma-blueprint-overlap-backup` outside both scanned roots. It refuses unexpected KDE category collisions and nested recipes rather than deleting them. The installed package database, downloads and compiled files are not reset. The current core master and pinned KDE blueprint trees were compared; libzstd is the one known exact duplicate. Windows execution is not yet validated.
+
+## Qualified recipe names (V9)
+
+The historical `libs/qt/qtbase` package is a virtual alias that forwards to `libs/qt6/qtbase`, not a second Qt implementation. All 16 explicit build targets now use full recipe paths. The build checks the recipe files exist and runs Craft's `--probe` dependency plan for the full target list before compiling Qt. Existing aliases are preserved because KDE recipes rely on them. The original cache and package database remain in place. The probe detects recipe resolution errors, not CMake or compiler failures; Windows execution remains unverified.

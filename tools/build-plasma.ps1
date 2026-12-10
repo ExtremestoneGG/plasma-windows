@@ -87,7 +87,37 @@ $craftScript = Join-Path $CraftRoot 'craft\bin\craft.py'
 if (-not (Test-Path $craftScript)) { throw 'Craft CLI missing.' }
 $env:CRAFT_ROOT = $CraftRoot
 $env:CMAKE_BUILD_PARALLEL_LEVEL = '4'
-$packages = @('qtbase','kconfig','kcoreaddons','kwindowsystem','kauth','kded','kiconthemes','kio','krunner','plasma-activities','plasma-activities-stats','libplasma','plasma5support','kactivitymanagerd')
+# Fully qualified recipe paths avoid virtual aliases such as libs/qt/qtbase.
+$packages = @(
+    'libs/qt6/qtbase',
+    'kde/frameworks/tier1/kconfig',
+    'kde/frameworks/tier1/kcoreaddons',
+    'kde/frameworks/tier1/kwindowsystem',
+    'kde/frameworks/tier2/kauth',
+    'kde/frameworks/tier3/kded',
+    'kde/frameworks/tier3/kiconthemes',
+    'kde/frameworks/tier3/kio',
+    'kde/frameworks/tier3/krunner',
+    'kde/plasma/plasma-activities',
+    'kde/plasma/plasma-activities-stats',
+    'kde/plasma/libplasma',
+    'kde/plasma/plasma5support',
+    'kde/plasma/kactivitymanagerd'
+)
+$desktopPackages = @('kde/plasma/plasma-workspace','kde/plasma/plasma-desktop')
+$allTargets = $packages + $desktopPackages
+foreach ($target in $allTargets) {
+    $leaf = ($target -split '/')[-1]
+    $recipe = Join-Path $bp ($target + '/' + $leaf + '.py')
+    if (-not (Test-Path -LiteralPath $recipe -PathType Leaf)) {
+        throw "Required recipe missing: $recipe"
+    }
+}
+# Probe the dependency graph before starting the potentially expensive Qt build.
+# Craft --probe lists planned builds without performing compilation.
+Publish-Step 5 'Checking complete Qt/KDE dependency plan (no compilation)'
+Check-Native $Python (@($craftScript,'--no-cache','--probe') + $allTargets)
+Write-Host 'Dependency plan resolved; starting native compilation.'
 $done = 5
 foreach ($package in $packages) {
     Publish-Step $done "Building target: $package"
@@ -99,7 +129,7 @@ foreach ($package in $packages) {
 Publish-Step 19 'Preparing D-Bus interface metadata'
 & (Join-Path $PSScriptRoot 'install-dbus-interfaces.ps1') -CraftRoot $CraftRoot
 $done = 20
-foreach ($package in @('plasma-workspace','plasma-desktop')) {
+foreach ($package in $desktopPackages) {
     Publish-Step $done "Building target: $package"
     Check-Native $Python @($craftScript,'--no-cache',$package)
     $done++
