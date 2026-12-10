@@ -258,7 +258,7 @@ try {
     }
     Publish-Step 2 'Checking Git, Python and MSVC'
     $stage = 'install Windows toolchain'
-    Write-Host 'Setup revision: qt-shortpath-v13'
+    Write-Host 'Setup revision: qt-shortpath-v14'
     Refresh-Path
     $git = Install-IfMissing 'Git.Git' (Join-Path $tools 'Git') { Find-Git }
     $python = Get-BuildPython

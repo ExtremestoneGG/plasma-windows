@@ -51,3 +51,7 @@ The V11 log showed MSVC `cl /?` exited successfully but Meson 1.9.0 returned Non
 ## Qt short paths (V13)
 
 Qt's Craft pattern requires `[ShortPath] DriveLetter`, which was commented out in the historical template. The build now checks occupied filesystem and network drive letters, selects a free letter (prefer an existing configured letter or Z:), and tests a temporary SUBST mapping before compiling. A configured existing mapping into the dedicated Craft build tree can be reused. The selected value is written to CraftSettings.ini with a backup and passed explicitly to each pinned Craft call. No drive unrelated to this build is intentionally disconnected. The alias does not relocate any files or delete the Qt download. Windows execution remains to be validated.
+
+## V14: repair generated PowerShell source
+
+V13's generated build script was corrupted by replacement-string expansion at regex end anchors. V14 starts from the intact V12 script and inserts the short-path helper literally. The launcher also parses every tool PowerShell script with the Windows PowerShell parser before running setup. Existing CraftRoot, package database and downloads remain unchanged. Source integrity checks were performed; Windows parser and full build validation still depend on execution on Windows.
