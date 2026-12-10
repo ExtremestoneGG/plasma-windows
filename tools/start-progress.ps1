@@ -105,6 +105,17 @@ try {
         if (Test-Path $craftLog) {
             Get-Content -LiteralPath $craftLog -Tail 250 | Select-String -Pattern 'fatal error|error [A-Z]+\d+|FAILED|CMake Error|Traceback|ERROR ' | Select-Object -Last 12 | ForEach-Object { Write-Host $_.Line }
         }
+        if (Test-Path $craftLog) {
+            $traceTail = @(Get-Content -LiteralPath $craftLog -Tail 150)
+            $traceStart = -1
+            for ($i=0; $i -lt $traceTail.Count; $i++) {
+                if ($traceTail[$i] -match 'Traceback \(most recent call last\)') { $traceStart = $i }
+            }
+            if ($traceStart -ge 0) {
+                Write-Host 'Last Python traceback:'
+                $traceTail[$traceStart..($traceTail.Count-1)] | ForEach-Object { Write-Host $_ }
+            }
+        }
         Write-Host "Detailed log: $craftLog"
         exit 1
     }

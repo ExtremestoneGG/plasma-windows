@@ -35,3 +35,7 @@ The bootstrap installs a newer Craft core, which now contains libs/libzstd; the 
 ## Qualified recipe names (V9)
 
 The historical `libs/qt/qtbase` package is a virtual alias that forwards to `libs/qt6/qtbase`, not a second Qt implementation. All 16 explicit build targets now use full recipe paths. The build checks the recipe files exist and runs Craft's `--probe` dependency plan for the full target list before compiling Qt. Existing aliases are preserved because KDE recipes rely on them. The original cache and package database remain in place. The probe detects recipe resolution errors, not CMake or compiler failures; Windows execution remains unverified.
+
+## Matched Craft core and KDE recipes (V10)
+
+The historical Craft bootstrap initially ran the pinned August core, but the bootstrap package `craft/craft-core` subsequently checked out master. Newer Craft moved compiler properties to nested flags, making the historical Qt recipes incompatible (`isAndroid` and related APIs). The build now pins the actual installed Craft core to the original August revision, saves a Git recovery ref and a copy of the install database before switching, and restores the historical libzstd recipe if V8 had archived it. Both historical and current InstallDB code use the same table layout. No installed dependency, cache, or build directory is intentionally removed. Daily recipe updates remain disabled; the full dependency probe runs again. The launcher includes the final Python traceback in failure output. The change is source-reviewed but not yet Windows-tested.

@@ -18,6 +18,43 @@ function Check-Native([string]$Name,[string[]]$ArgsList) {
     & $Name @ArgsList
     if ($LASTEXITCODE -ne 0) { throw "$Name failed ($LASTEXITCODE)" }
 }
+# Match the historical KDE blueprint API to its historical Craft core.
+# Bootstrap installs master even if its initial runner was pinned. Do not shim
+# individual compiler flags or downgrade the installed binaries.
+function Pin-CraftCore {
+    $core = Join-Path $CraftRoot 'craft'
+    $corePin = 'b575e0de959a88ed68be065ee01bcb8e13725eab'
+    if (-not (Test-Path -LiteralPath (Join-Path $core '.git'))) { throw "Craft core Git checkout missing: $core" }
+    $head = & git -C $core rev-parse HEAD
+    if ($LASTEXITCODE -ne 0) { throw 'Cannot inspect Craft core revision.' }
+    if ($head -ne $corePin) {
+        $dirty = & git -C $core status --porcelain --untracked-files=no
+        if ($LASTEXITCODE -ne 0 -or $dirty) { throw 'Tracked Craft core changes detected; refusing to overwrite them.' }
+        $backup = Join-Path $CraftRoot 'plasma-core-recovery'
+        New-Item -ItemType Directory -Force -Path $backup | Out-Null
+        $db = Join-Path $CraftRoot 'etc\blueprints\install.db'
+        if (Test-Path -LiteralPath $db) {
+            $dbBackup = Join-Path $backup ('install-' + (Get-Date -Format 'yyyyMMdd-HHmmss') + '.db')
+            Copy-Item -LiteralPath $db -Destination $dbBackup
+        }
+        $ref = 'refs/heads/plasma-recovery-' + $head.Substring(0,12)
+        Check-Native 'git' @('-C',$core,'update-ref',$ref,$head)
+        Check-Native 'git' @('-C',$core,'fetch','origin',$corePin)
+        Check-Native 'git' @('-C',$core,'checkout','--detach',$corePin)
+    }
+    $head = & git -C $core rev-parse HEAD
+    if ($LASTEXITCODE -ne 0 -or $head -ne $corePin) { throw 'Craft core pin verification failed.' }
+    Write-Host "Craft core pinned: $head"
+    # V8 removed the historical libzstd leaf to resolve its overlap with master.
+    # The pinned core has no such recipe, so restore the exact historical copy.
+    $oldZstd = Join-Path $bp 'libs\libzstd\libzstd.py'
+    $coreZstd = Join-Path $core 'blueprints\libs\libzstd\libzstd.py'
+    if (-not (Test-Path -LiteralPath $oldZstd) -and -not (Test-Path -LiteralPath $coreZstd)) {
+        Check-Native 'git' @('-C',$bp,'restore',"--source=$pin",'--worktree','--','libs/libzstd')
+        if (-not (Test-Path -LiteralPath $oldZstd)) { throw 'Historical libzstd recipe restore failed.' }
+        Write-Host 'Restored historical libzstd recipe; previous backup retained.'
+    }
+}
 # Craft core may have migrated recipes that also exist in the historical KDE
 # checkout. Its loader merges directory trees and rejects duplicate leaves.
 # Keep the core's own copy; move the old duplicate outside all blueprint roots.
@@ -79,6 +116,7 @@ if (Test-Path $settings) {
         }
     }
 }
+Pin-CraftCore
 Resolve-BlueprintOverlap
 Check-Native $Python @((Join-Path $src 'tools\configure-craft.py'),$bp)
 # Craft chooses dependencies from the pinned blueprint tree. Disable binary cache
