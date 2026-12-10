@@ -55,3 +55,7 @@ Qt's Craft pattern requires `[ShortPath] DriveLetter`, which was commented out i
 ## V14: repair generated PowerShell source
 
 V13's generated build script was corrupted by replacement-string expansion at regex end anchors. V14 starts from the intact V12 script and inserts the short-path helper literally. The launcher also parses every tool PowerShell script with the Windows PowerShell parser before running setup. Existing CraftRoot, package database and downloads remain unchanged. Source integrity checks were performed; Windows parser and full build validation still depend on execution on Windows.
+
+## V15: scope syntax preflight to the build entry points
+
+V14's Windows parser correctly caught a pre-existing syntax defect in the legacy destructive `rebuild-from-clean.ps1` maintenance utility, which is not invoked by the resumable installer. V15 validates the launcher, setup, build and D-Bus interface scripts, and still refuses to run if any of those are missing or invalid. The legacy helper remains unmodified and must not be used for this build. The Qt ShortPath fix is retained unchanged from V14. The existing Craft root is preserved; Windows execution remains to be validated.

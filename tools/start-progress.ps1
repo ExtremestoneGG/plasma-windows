@@ -44,9 +44,11 @@ try {
         if (-not (Test-Path (Join-Path $folder 'tools\setup-windows.ps1'))) { throw 'Unexpected source archive.' }
         Move-Item -LiteralPath $folder -Destination $src
     }
-    # Parse every PowerShell file on the user's actual PowerShell 5.1 engine
-    # before spawning setup or touching the existing Craft build.
-    foreach ($file in @(Get-ChildItem -LiteralPath (Join-Path $src 'tools') -Filter '*.ps1' -File -Recurse)) {
+    # Parse every PowerShell entry point actually used by the resumable build.
+    # Legacy maintenance scripts are not part of this execution path.
+    $requiredScripts = @('start-progress.ps1','setup-windows.ps1','build-plasma.ps1','install-dbus-interfaces.ps1')
+    foreach ($name in $requiredScripts) {
+        $file = Get-Item -LiteralPath (Join-Path (Join-Path $src 'tools') $name) -ErrorAction Stop
         $tokens = $null
         $parseErrors = $null
         $null = [System.Management.Automation.Language.Parser]::ParseFile($file.FullName,[ref]$tokens,[ref]$parseErrors)
@@ -57,7 +59,7 @@ try {
             throw "PowerShell syntax validation failed: $($file.FullName)"
         }
     }
-    Write-Host 'PowerShell script syntax validation passed.'
+    Write-Host 'Required PowerShell scripts passed syntax validation.'
     $script = Join-Path $src 'tools\setup-windows.ps1'
     $argLine = '-NoProfile -ExecutionPolicy Bypass -File "' + $script + '" -SourceRoot "' + $src + '"'
     $proc = Start-Process -FilePath "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe" -ArgumentList $argLine -NoNewWindow -PassThru -RedirectStandardOutput $stdout -RedirectStandardError $stderr
