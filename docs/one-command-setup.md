@@ -23,3 +23,7 @@ Craft's historical Python recipe still builds vendored zlib-ng, mpdecimal and zs
 ## Progress UI (PowerShell 5.1)
 
 `tools/start-progress.ps1 -Revision <commit>` downloads an immutable source snapshot, retains the existing CraftRoot, and launches setup with a checkpoint progress bar. Overall percent means 28 completed checkpoints, not percent of wall-clock time; Ninja task counts are local compiler progress only. Output and errors are redirected to separate logs; detailed Craft logs are also retained. The wrapper checks for active build processes and refuses concurrent runs. The build invokes the Craft CLI by its explicit path to avoid PowerShell's case-insensitive CraftRoot/CRAFT_ROOT conflict. No Windows shell settings are changed. Windows runtime validation is still required.
+
+## Patch encoding recovery (V7)
+
+The overlay reader now detects UTF-8 (including BOM), UTF-16 and UTF-32 BOMs, normalizes newlines and patch path separators, checks manifest hashes and checks all patch files before writing recipe overlays. Recipe text is generated and parsed before the recipe write pass. The original source patches are left unchanged; existing partial overlays can be regenerated using the same pinned blueprint checkout. The progress wrapper retains the process handle and reports longer error tails. No Windows end-to-end build has been performed by the maintainer.

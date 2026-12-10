@@ -47,6 +47,8 @@ try {
     $script = Join-Path $src 'tools\setup-windows.ps1'
     $argLine = '-NoProfile -ExecutionPolicy Bypass -File "' + $script + '" -SourceRoot "' + $src + '"'
     $proc = Start-Process -FilePath "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe" -ArgumentList $argLine -NoNewWindow -PassThru -RedirectStandardOutput $stdout -RedirectStandardError $stderr
+    # Cache a native handle before the process exits (PS 5.1 may otherwise lose ExitCode).
+    $null = $proc.Handle
     $done=0; $activity='Starting setup'; $package=''; $local=''; $lastPackage=''; $lastDone=-1; $lastAction=''; $tick=0
     while (-not $proc.HasExited) {
         if (Test-Path $events) {
@@ -89,15 +91,17 @@ try {
         $proc.Refresh()
     }
     $proc.WaitForExit()
+    $exitCode = $proc.ExitCode
+    if ($null -eq $exitCode) { $exitCode = 'unavailable' }
     Write-Progress -Id 1 -Activity 'Plasma build' -Completed
     $finalEvent = if (Test-Path $events) { Get-Content -LiteralPath $events -Tail 1 }
-    if ($proc.ExitCode -eq 0 -and $finalEvent -match '^28\|') {
+    if ($exitCode -eq 0 -and $finalEvent -match '^28\|') {
         Write-Host '100% - build completed and runtime archive verified.' -ForegroundColor Green
         Write-Host (Join-Path $src 'vm-package\plasma-vm.zip')
     } else {
-        Write-Host "Build stopped (exit $($proc.ExitCode)). Existing build/cache retained." -ForegroundColor Red
+        Write-Host "Build stopped (exit $exitCode). Existing build/cache retained." -ForegroundColor Red
         if (Test-Path $stdout) { Get-Content -LiteralPath $stdout -Tail 18 | ForEach-Object { Write-Host $_ } }
-        if (Test-Path $stderr) { Get-Content -LiteralPath $stderr -Tail 12 | ForEach-Object { Write-Host $_ } }
+        if (Test-Path $stderr) { Get-Content -LiteralPath $stderr -Tail 30 | ForEach-Object { Write-Host $_ } }
         if (Test-Path $craftLog) {
             Get-Content -LiteralPath $craftLog -Tail 250 | Select-String -Pattern 'fatal error|error [A-Z]+\d+|FAILED|CMake Error|Traceback|ERROR ' | Select-Object -Last 12 | ForEach-Object { Write-Host $_.Line }
         }

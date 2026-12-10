@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: GPL-2.0-only
 """Reconstruct the historical Windows recipes in a dedicated Craft checkout."""
 import ast
+import codecs
 import json
 import re
 import shutil
@@ -50,6 +51,40 @@ def set_ini(path, key, val):
         raise RuntimeError(f"Expected one {key} in {path}, got {count}")
     path.write_text(s, encoding="utf-8")
 
+def normalized_patch(source):
+    raw = source.read_bytes()
+    try:
+        if raw.startswith((codecs.BOM_UTF32_LE, codecs.BOM_UTF32_BE)):
+            data = raw.decode("utf-32")
+        elif raw.startswith((codecs.BOM_UTF16_LE, codecs.BOM_UTF16_BE)):
+            data = raw.decode("utf-16")
+        else:
+            data = raw.decode("utf-8-sig")
+    except UnicodeError as exc:
+        raise RuntimeError(f"Cannot decode patch {source}: {exc}") from exc
+    if "\x00" in data:
+        raise RuntimeError(f"Unexpected NUL in decoded patch: {source}")
+    data = data.replace("\r\n", "\n").replace("\r", "\n")
+    if not any(line.startswith("@@ ") for line in data.splitlines()):
+        raise RuntimeError(f"No unified diff hunk found: {source}")
+    lines = data.splitlines(keepends=True)
+    for i, line in enumerate(lines):
+        if line.startswith(("--- ", "+++ ", "diff --git ")):
+            lines[i] = line.replace("\\", "/").replace("//", "/")
+    return "".join(lines)
+
+# Validate every source patch before modifying any recipe; report exact filename.
+normalized = {}
+for component, spec in MANIFEST.items():
+    if not re.fullmatch(r'[0-9a-fA-F]{64}', spec['sha256']):
+        raise RuntimeError(f'Invalid SHA256 in manifest: {component}')
+    for name in spec["patches"]:
+        source = ROOT / "patches" / component / name
+        if not source.is_file():
+            raise RuntimeError(f"Missing patch: {source}")
+        normalized[(component, name)] = normalized_patch(source)
+print(f"Preflight: {len(normalized)} patches decoded and checked.")
+
 for rel, version in (("kde/plasma","6.7.4"),("kde/frameworks","6.28.0"),("libs/qt6","6.11.1")):
     ini = BASE / rel / "version.ini"
     set_ini(ini, "defaulttarget", version)
@@ -68,10 +103,10 @@ DEPS = {
 EXTRA = {"plasma-workspace": KF_WORKSPACE+QT_WORKSPACE+"qcoro plasma-activities plasma-activities-stats libplasma dbus".split()}
 # KWin is NOT built; the separate interface installation stage supplies its XML.
 REMOVE = {"plasma-workspace": {"kde/plasma/kwin"}}
+pending = []
 for name, rel in MAP.items():
     spec = MANIFEST[name]
     folder = BASE / rel
-    folder.mkdir(parents=True, exist_ok=True)
     recipe = folder / (name+".py")
     if not recipe.exists():
         if name not in DEPS:
@@ -90,17 +125,6 @@ for name, rel in MAP.items():
     else:
         original = recipe.read_text(encoding="utf-8").split(MARK)[0].rstrip()+"\n"
     version = spec["version"]
-    for patch in spec["patches"]:
-        source = ROOT / "patches" / name / patch
-        if not source.is_file():
-            raise RuntimeError("Missing patch: "+str(source))
-        # Normalize only patch path headers for GNU patch; never edit hunks.
-        data = source.read_text(encoding="utf-8-sig")
-        lines = data.splitlines(keepends=True)
-        for i, line in enumerate(lines):
-            if line.startswith(("--- ","+++ ","diff --git ")):
-                lines[i] = line.replace("a/\\","a/").replace("b/\\","b/").replace("//","/")
-        (folder / patch).write_text("".join(lines),encoding="utf-8",newline="\n")
     additions = [resolve(d) for d in EXTRA.get(name, [])]
     args = ["-DBUILD_TESTING=OFF","-DKF_IGNORE_PLATFORM_CHECK=ON"]
     if name in ("libplasma","plasma-workspace","plasma-desktop","plasma5support"):
@@ -151,6 +175,11 @@ class Package(_ForkOriginalPackage):
 '''
     result = original + overlay
     ast.parse(result,filename=str(recipe))
-    recipe.write_text(result, encoding="utf-8",newline="\n")
-    print("Configured",rel,version)
+    pending.append((recipe, result, name, rel, version))
+for recipe, result, name, rel, version in pending:
+    recipe.parent.mkdir(parents=True, exist_ok=True)
+    for patch in MANIFEST[name]['patches']:
+        (recipe.parent / patch).write_text(normalized[(name, patch)], encoding='utf-8', newline='\n')
+    recipe.write_text(result, encoding='utf-8', newline='\n')
+    print('Configured', rel, version)
 print("Recipe overlay prepared; actual builds are still required.")
