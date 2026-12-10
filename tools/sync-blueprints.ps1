@@ -87,7 +87,8 @@ if ($diffs.Count -gt 0 -and -not $Sync) {
 } elseif ($diffs.Count -gt 0) {
     Write-Host "`n[synced]"
     $copied | ForEach-Object { Write-Host "  $_" }
-} else {
+} elseif ($missing.Count -eq 0) {
     Write-Host "`nAll patches in sync."
 }
+if ($missing.Count -gt 0) { exit 1 }
 exit 0

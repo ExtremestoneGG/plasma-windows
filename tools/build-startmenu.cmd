@@ -14,7 +14,7 @@ rem ===========================================================================
 if not defined CRAFT_ROOT set "CRAFT_ROOT=D:\Projects\CraftRoot"
 set "CRAFT=%CRAFT_ROOT%"
 set "OUT=D:\_startmenu_out"
-set "SRC=D:\Projects\plasma-windows\src\startmenu"
+for %%P in ("%~dp0..\src\startmenu") do set "SRC=%%~fP"
 
 if not exist "%OUT%" mkdir "%OUT%"
 if not exist "%CRAFT%\qml\org\kde\plasma\windowsmenu" mkdir "%CRAFT%\qml\org\kde\plasma\windowsmenu"

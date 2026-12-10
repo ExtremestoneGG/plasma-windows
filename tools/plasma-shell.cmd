@@ -59,6 +59,10 @@ rem ---------------------------------------------------------------------------
 echo.
 echo [SESSION] Starting session bus ...
 call "%~dp0plasma-common.cmd" :pc_start_bus
+if errorlevel 1 (
+    echo ERROR: Plasma session bus unavailable. Session startup aborted.
+    exit /b 1
+)
 echo [SESSION] Starting kactivitymanagerd / kded6 ...
 call "%~dp0plasma-common.cmd" :pc_start_services
 echo [SESSION] Starting plasmashell (close this window to end the session)...
@@ -72,6 +76,13 @@ rem ---------------------------------------------------------------------------
 rem :install - set Plasma as the default shell for this user
 rem ---------------------------------------------------------------------------
 :install
+call "%~dp0plasma-common.cmd" :pc_require_test_vm
+if errorlevel 1 exit /b 1
+if not exist "%SESSION_LAUNCHER%" exit /b 1
+if exist "%SHELL_BACKUP%" (
+    echo ERROR: Existing shell backup. Restore before installing again.
+    exit /b 1
+)
 echo.
 echo [INSTALL] Switching the current user's default Shell to Plasma ...
 if not exist "%BACKUP_DIR%" mkdir "%BACKUP_DIR%"

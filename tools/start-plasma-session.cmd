@@ -27,7 +27,8 @@ powershell -ExecutionPolicy Bypass -File "%~dp0build-startmenu-desktops.ps1" >nu
 call "%~dp0plasma-common.cmd" :pc_rebuild_ksycoca
 
 call "%~dp0plasma-common.cmd" :pc_start_bus
-call "%~dp0plasma-common.cmd" :pc_start_services
+if errorlevel 1 goto :fail
+call "%~dp0plasma-common.cmd" :pc_start_services foreground-kded
 
 rem Run kded6 in the foreground; keep this script alive as session host.
 echo Starting kded6...  (logs: %LOCALAPPDATA%\plasma-win-session\kded6.log)

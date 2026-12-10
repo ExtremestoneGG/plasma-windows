@@ -36,6 +36,10 @@ call "%~dp0plasma-common.cmd" :pc_setup_env
 call "%~dp0plasma-common.cmd" :pc_mirror_data
 
 call "%~dp0plasma-common.cmd" :pc_start_bus
+if errorlevel 1 (
+    echo ERROR: Plasma session bus unavailable. Session startup aborted.
+    exit /b 1
+)
 call "%~dp0plasma-common.cmd" :pc_start_services
 
 rem Tray-resident shell switcher: also acts as the kded6/trayhost watchdog

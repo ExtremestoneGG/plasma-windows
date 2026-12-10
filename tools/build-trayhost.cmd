@@ -13,7 +13,7 @@ rem ===========================================================================
 if not defined CRAFT_ROOT set "CRAFT_ROOT=D:\Projects\CraftRoot"
 set "CRAFT=%CRAFT_ROOT%"
 set "OUT=%~dp0..\tmp\trayhost_out"
-set "SRC=D:\Projects\plasma-windows\src\trayhost"
+for %%P in ("%~dp0..\src\trayhost") do set "SRC=%%~fP"
 
 if not exist "%OUT%" mkdir "%OUT%"
 

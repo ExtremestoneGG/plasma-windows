@@ -18,34 +18,47 @@ rem ===========================================================================
 
 if not defined CRAFT_ROOT set "CRAFT_ROOT=D:\Projects\CraftRoot"
 set "OUTDIR=%~1"
-if "%OUTDIR%"=="" set "OUTDIR=D:\Projects\plasma-windows\vm-package"
+if "%OUTDIR%"=="" set "OUTDIR=%~dp0..\vm-package"
 set "SEVENZIP=%CRAFT_ROOT%\dev-utils\bin\7za.exe"
 set "PKG=%OUTDIR%\plasma-vm.zip"
-set "STAGE=%OUTDIR%\stage"
+set "STAGE=%OUTDIR%\stage-%RANDOM%-%RANDOM%"
+set "TEMP_PKG=%OUTDIR%\plasma-vm-%RANDOM%-%RANDOM%.zip"
+if not exist "%CRAFT_ROOT%\bin\plasmashell.exe" exit /b 1
+if not exist "%SEVENZIP%" exit /b 1
 
 if not exist "%OUTDIR%" mkdir "%OUTDIR%"
 
 rem Stage the runtime contents (CraftRoot\* -> stage\ so scripts can be added).
-if exist "%STAGE%" rmdir /s /q "%STAGE%"
+if exist "%STAGE%" exit /b 1
+if exist "%TEMP_PKG%" exit /b 1
 mkdir "%STAGE%"
 echo Staging runtime files (copy, this takes a while)...
-robocopy "%CRAFT_ROOT%" "%STAGE%" /E /XD build download dev-utils logs doc html man tests msys include certs var translations /XF *.pdb /NFL /NDL /NJH /NJS /NP >nul
+robocopy "%CRAFT_ROOT%" "%STAGE%" /E /XD build download dev-utils logs doc html man tests msys include certs var /XF *.pdb /NFL /NDL /NJH /NJS /NP >nul
 if errorlevel 8 (
     echo FAILED to stage files.
     exit /b 1
 )
 
 rem Drop the session scripts into the archive root next to bin\.
-copy /y "%~dp0deploy-vm.cmd" "%STAGE%\" >nul
-copy /y "%~dp0session-shell.cmd" "%STAGE%\" >nul
-copy /y "%~dp0dbus\session-plasma.conf" "%STAGE%\dbus-session-plasma.conf" >nul 2>&1
+for %%F in (deploy-vm.cmd session-shell.cmd plasma-common.cmd plasma-shell.cmd benchmark-shell.ps1) do (
+    copy /y "%~dp0%%F" "%STAGE%\" >nul
+    if errorlevel 1 exit /b 1
+)
+copy /y "%~dp0dbus\session-plasma.conf" "%STAGE%\dbus-session-plasma.conf" >nul
+if errorlevel 1 exit /b 1
+copy /y "%~dp0..\LICENSE" "%STAGE%\FORK-LICENSE.txt" >nul
+if errorlevel 1 exit /b 1
 
 echo Packing zip (this takes a while)...
-"%SEVENZIP%" a -tzip -mx=3 "%PKG%" "%STAGE%\*" >nul
+"%SEVENZIP%" a -tzip -mx=3 "%TEMP_PKG%" "%STAGE%\*" >nul
 if errorlevel 1 (
     echo FAILED to create package.
     exit /b 1
 )
+"%SEVENZIP%" t "%TEMP_PKG%" >nul
+if errorlevel 1 exit /b 1
+move /y "%TEMP_PKG%" "%PKG%" >nul
+if errorlevel 1 exit /b 1
 rmdir /s /q "%STAGE%"
 
 echo.

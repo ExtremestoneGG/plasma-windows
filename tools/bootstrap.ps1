@@ -46,6 +46,9 @@ $mismatch = @()
 foreach ($comp in $versions.components.PSObject.Properties) {
     $srcDir = Join-Path "$PSScriptRoot\..\patches" $comp.Name
     if (-not (Test-Path $srcDir)) { $mismatch += "$($comp.Name): patches dir missing"; continue }
+    foreach ($extra in @(Get-ChildItem $srcDir -Filter "*.patch" -File | Where-Object { $_.Name -notin $comp.Value.patches })) {
+        $mismatch += "$($comp.Name): $($extra.Name) present but unlisted"
+    }
     foreach ($p in $comp.Value.patches) {
         if (-not (Test-Path (Join-Path $srcDir $p))) { $mismatch += "$($comp.Name): $p listed but missing" }
     }
@@ -59,10 +62,13 @@ if ($mismatch.Count -eq 0) {
 
 # --- 3. sync blueprints ------------------------------------------------------
 Write-Host "`n[3] blueprint sync"
-$syncArgs = @("-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "$PSScriptRoot\sync-blueprints.ps1")
+$syncArgs = @("-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "$PSScriptRoot\sync-blueprints.ps1", "-CraftRoot", $CraftRoot)
 if ($Sync) { $syncArgs += "-Sync" }
 & powershell @syncArgs
-if ($LASTEXITCODE -ne 0 -and -not $Sync) { Write-Host "  (re-run with -Sync to copy)" }
+if ($LASTEXITCODE -ne 0) {
+    $ok = $false
+    Write-Host "  Blueprint sync incomplete; inspect paths and recipe registrations."
+}
 
 # --- 4. patch format checks ---------------------------------------------------
 Write-Host "`n[4] patch format checks"

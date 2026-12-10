@@ -113,20 +113,24 @@ rem ---------------------------------------------------------------------------
 :pc_start_bus
 call :pc_resolve_root
 set "DBUS_CONF=%~dp0dbus-session-plasma.conf"
-powershell -NoProfile -Command "if (Get-NetTCPConnection -LocalPort 12443 -State Listen -ErrorAction SilentlyContinue) { exit 0 } else { exit 1 }"
+if not exist "%DBUS_CONF%" set "DBUS_CONF=%~dp0dbus\session-plasma.conf"
+if not exist "%DBUS_CONF%" (
+    echo ERROR: Plasma session D-Bus configuration not found.
+    exit /b 1
+)
+powershell -NoProfile -Command "if (Get-NetTCPConnection -LocalAddress 127.0.0.1 -LocalPort 12443 -State Listen -ErrorAction SilentlyContinue) { exit 0 } else { exit 1 }"
 if errorlevel 1 (
-    if exist "%DBUS_CONF%" (
-        start "plasma-dbus" "%CRAFT_BIN%\dbus-daemon.exe" --config-file="%DBUS_CONF%" --nofork
-    ) else (
-        start "plasma-dbus" "%CRAFT_BIN%\dbus-daemon.exe" --session --nofork
-    )
+    start "plasma-dbus" "%CRAFT_BIN%\dbus-daemon.exe" --config-file="%DBUS_CONF%" --nofork
     rem Wait until the bus is actually listening. A fixed sleep raced the
     rem daemon's TCP listener initialization at logon, so services started
     rem right after connected nowhere and Qt spawned a second, private
     rem dbus-daemon --session per process.
-    powershell -NoProfile -Command "$i = 0; while ($i -lt 50 -and -not (Get-NetTCPConnection -LocalPort 12443 -State Listen -ErrorAction SilentlyContinue)) { Start-Sleep -Milliseconds 200; $i++ }; if (Get-NetTCPConnection -LocalPort 12443 -State Listen -ErrorAction SilentlyContinue) { exit 0 } else { exit 1 }"
+    powershell -NoProfile -Command "$i = 0; while ($i -lt 50 -and -not (Get-NetTCPConnection -LocalAddress 127.0.0.1 -LocalPort 12443 -State Listen -ErrorAction SilentlyContinue)) { Start-Sleep -Milliseconds 200; $i++ }; if (Get-NetTCPConnection -LocalAddress 127.0.0.1 -LocalPort 12443 -State Listen -ErrorAction SilentlyContinue) { exit 0 } else { exit 1 }"
+    if errorlevel 1 exit /b 1
 )
-exit /b 0
+rem Verify listener identity and session, not just the port number.
+powershell -NoProfile -Command "$c=Get-NetTCPConnection -LocalAddress 127.0.0.1 -LocalPort 12443 -State Listen -ErrorAction SilentlyContinue; $expected=Join-Path $env:CRAFT_BIN 'dbus-daemon.exe'; if (@($c).Count -ne 1) { exit 1 }; $p=Get-Process -Id $c.OwningProcess -ErrorAction SilentlyContinue; if ($p -and $p.Path -eq $expected -and $p.SessionId -eq (Get-Process -Id $PID).SessionId) { exit 0 }; exit 1"
+exit /b %errorlevel%
 
 rem ---------------------------------------------------------------------------
 rem :pc_start_services - kactivitymanagerd + kded6 + trayhost in the background
@@ -134,11 +138,19 @@ rem ---------------------------------------------------------------------------
 :pc_start_services
 call :pc_resolve_root
 start "plasma-activitymanager" "%CRAFT_BIN%\kactivitymanagerd.exe"
-start "plasma-kded" "%CRAFT_BIN%\kded6.exe"
+if /i not "%~2"=="foreground-kded" start "plasma-kded" "%CRAFT_BIN%\kded6.exe"
 rem Windows tray host (SNI bridge into the Plasma system tray); its log
 rem lands next to the exe (working dir), i.e. %CRAFT_BIN%\trayhost.log.
 if exist "%CRAFT_BIN%\trayhost.exe" (
     start "plasma-trayhost" /D "%CRAFT_BIN%" "%CRAFT_BIN%\trayhost.exe"
 )
 timeout /t 3 /nobreak >nul
+exit /b 0
+
+:pc_require_test_vm
+powershell -NoProfile -Command "try { if ((Get-CimInstance Win32_ComputerSystem -ErrorAction Stop).Manufacturer -match 'VMware') { exit 0 } } catch {}; exit 1"
+if errorlevel 1 (
+    echo ERROR: Experimental shell installation is restricted to a VMware test VM.
+    exit /b 1
+)
 exit /b 0

@@ -63,6 +63,13 @@ if not exist "%CRAFT_BIN%\plasmashell.exe" (
 )
 
 if /i "%ACTION%"=="install" goto :install_shell
+call "%~dp0plasma-common.cmd" :pc_require_test_vm
+if errorlevel 1 exit /b 1
+if not exist "%SESSION_LAUNCHER%" exit /b 1
+if exist "%SHELL_BACKUP%" (
+    echo ERROR: Existing shell backup. Restore before installing again.
+    exit /b 1
+)
 
 :session
 echo === 1/5 Environment ===
@@ -79,6 +86,10 @@ call "%~dp0plasma-common.cmd" :pc_rebuild_ksycoca
 
 echo === 5/5 Start session (dbus + kactivitymanagerd + kded6 + plasmashell) ===
 call "%~dp0plasma-common.cmd" :pc_start_bus
+if errorlevel 1 (
+    echo ERROR: Plasma session bus unavailable. Session startup aborted.
+    exit /b 1
+)
 call "%~dp0plasma-common.cmd" :pc_start_services
 
 echo Starting plasmashell (close this window to end the session)...

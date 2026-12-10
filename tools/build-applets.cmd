@@ -16,7 +16,7 @@ rem ===========================================================================
 if not defined CRAFT_ROOT set "CRAFT_ROOT=D:\Projects\CraftRoot"
 set "CRAFT=%CRAFT_ROOT%"
 set "OUT=D:\_applet_out"
-set "VSSRC=D:\Projects\plasma-windows\src\applets"
+for %%P in ("%~dp0..\src\applets") do set "VSSRC=%%~fP"
 
 if not exist "%OUT%" mkdir "%OUT%"
 if not exist "%CRAFT%\plugins\plasma\applets" mkdir "%CRAFT%\plugins\plasma\applets"
