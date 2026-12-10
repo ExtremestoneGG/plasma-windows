@@ -47,3 +47,7 @@ Pinning Git HEAD alone does not prevent Craft's `virtual/base` from requesting i
 ## Meson MSVC capture recovery (V12)
 
 The V11 log showed MSVC `cl /?` exited successfully but Meson 1.9.0 returned None for captured output, causing a crash in compiler detection. The precise underlying pipe/reader failure is not visible in the excerpt. V12 conservatively works around it for fully captured Windows subprocesses using binary temporary files and tolerant decoding, retaining the original installed Meson module. Only the dedicated Craft installation of Meson 1.9.0 is modified. It installs/reuses Meson before Qt and runs a tiny native C compile/link test using Craft's actual environment; if this fails the full build is not started. No compiled packages or downloads are deleted. Source-reviewed only; Windows validation is pending.
+
+## Qt short paths (V13)
+
+Qt's Craft pattern requires `[ShortPath] DriveLetter`, which was commented out in the historical template. The build now checks occupied filesystem and network drive letters, selects a free letter (prefer an existing configured letter or Z:), and tests a temporary SUBST mapping before compiling. A configured existing mapping into the dedicated Craft build tree can be reused. The selected value is written to CraftSettings.ini with a backup and passed explicitly to each pinned Craft call. No drive unrelated to this build is intentionally disconnected. The alias does not relocate any files or delete the Qt download. Windows execution remains to be validated.
