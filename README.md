@@ -21,7 +21,7 @@ This fork adds a CPU/memory sampler, opt-in Qt GPU rendering, startup/package fi
 
 ## Start here
 
-- [One-command setup for D: (experimental; full build currently blocked)](docs/one-command-setup.md)
+- [One-command setup for D: (experimental full build)](docs/one-command-setup.md)
 
 - [Build, preview, benchmarking and recovery](docs/windows11-build-and-test.md)
 - [Performance and customization charter](docs/windows11-performance.md)
@@ -30,14 +30,14 @@ This fork adds a CPU/memory sampler, opt-in Qt GPU rendering, startup/package fi
 - [Inherited architecture](docs/architecture.md)
 - [Inherited feature parity notes](docs/explorer-parity.md)
 
-A source ZIP is not an installer. The build requires pinned KDE Craft recipes, including parent-project local recipe edits not fully supplied here. See the build guide for blockers.
+A source ZIP is not an installer. The experimental one-command build reconstructs Craft recipes against a historical blueprint revision. Full Windows build and runtime validation remain pending.
 
 ## Roadmap
 
 | Milestone | Status |
 | --- | --- |
 | Fork, static audit, benchmark instrumentation | Started |
-| Reproducible Windows 11 build | Blocked on recipes and validation |
+| Reproducible Windows 11 build | Experimental recipes added; compilation pending |
 | Hardware rendering preview | Experimental |
 | Multiple displays and mixed DPI | Diagnostic added; native fix pending |
 | Plasma community customization | Unvalidated |

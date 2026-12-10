@@ -59,7 +59,8 @@ try {
         $folder = Join-Path $extract 'plasma-windows-master'
         if (-not (Test-Path (Join-Path $folder 'upstream-versions.json'))) { throw 'Unexpected source archive.' }
         Move-Item -LiteralPath $folder -Destination $src
-    } else { Write-Host "Reusing source at $src (not automatically overwritten)." }
+    } else { Write-Host "Reusing source at $src (not automatically overwritten). Ensure it contains the latest setup files." }
+    if (-not $ProbeOnly -and -not (Test-Path (Join-Path $src 'tools\build-plasma.ps1'))) { throw 'Old source snapshot. Move D:\Projects\plasma-windows aside, then rerun this setup.' }
     $stage = 'source manifest check'
     $manifest = Get-Content (Join-Path $src 'upstream-versions.json') -Raw | ConvertFrom-Json
     $issues = @()
@@ -75,7 +76,7 @@ try {
     if ($issues.Count) {
         $issues | ForEach-Object { Write-Warning $_ }
         if (-not $ProbeOnly) {
-            throw 'Full Plasma build blocked by upstream manifest discrepancies. No large toolchain downloads started. To compile only the inherited Qt test shell, rerun with -ProbeOnly; it is not Plasma.'
+            throw 'Source manifest discrepancies detected. Update the source snapshot before trying the full build.'
         }
     }
     $stage = 'install Windows toolchain'
@@ -124,9 +125,7 @@ try {
         if (-not (Test-Path (Join-Path $build 'Release\shell.exe'))) { throw 'Probe executable missing.' }
         Write-Host "Qt test shell compiled: $build\Release\shell.exe (NOT full Plasma)." -ForegroundColor Green
     } else {
-        Run 'powershell.exe' @('-NoProfile','-ExecutionPolicy','Bypass','-File',(Join-Path $src 'tools\bootstrap.ps1'),'-CraftRoot',$craftRoot,'-Sync')
-        # Recipes are not yet supplied; do not build unpatched KDE by accident.
-        throw 'Full build recipe registration and pinned dependency reconstruction are not yet implemented.'
+        Run 'powershell.exe' @('-NoProfile','-ExecutionPolicy','Bypass','-File',(Join-Path $src 'tools\build-plasma.ps1'),'-CraftRoot',$craftRoot,'-Python',$python)
     }
 } catch {
     Write-Host "STOPPED at $stage : $($_.Exception.Message)" -ForegroundColor Red

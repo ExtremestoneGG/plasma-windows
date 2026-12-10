@@ -1,13 +1,9 @@
-# One-command setup (experimental)
+# One-command full build (experimental)
 
-From CMD (not PowerShell):
+From CMD:
 
     curl.exe -fL https://raw.githubusercontent.com/ExtremestoneGG/plasma-windows/master/tools/setup-windows.ps1 -o "%TEMP%\plasma-setup.ps1" && powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%TEMP%\plasma-setup.ps1"
 
-Review the script first if desired. It downloads the source into D:\Projects\plasma-windows and audits the manifest. Full mode currently stops before installing the large toolchain because the source manifest and locally modified upstream Craft recipes are unresolved. That is intentional; no full desktop binary is produced.
+The default path now attempts the actual KDE Plasma build, not the Qt test shell. It fixes the stale patch manifest, checks the source, installs missing tools, reconstructs recipes against the historical Craft blueprint revision 61e2618c29fa27f5ce76f7b1d14907462ef6d272, compiles modified frameworks, workspace and desktop, then builds native plugins and the VM package. It stops at the first real error. No full Windows build has been executed yet. Dependency graph, KWin/ScreenSaver interface metadata, SDK and exact source hashes still need build verification. The historical Craft cache may be unavailable and a large source build may be necessary. No installer, shell replacement or automatic launch is performed.
 
-To explicitly attempt building only the inherited Qt shell test executable (not KDE Plasma), add -ProbeOnly to the command after the .ps1 path. This installs Git, Python, VS 2022 Build Tools if missing, then Craft and Qt, and runs CMake. This path is untested on Windows. Existing tools are reused. D:\Projects\PlasmaTools is the preferred install location, D:\Projects\CraftRoot contains Craft and D:\Projects\PlasmaProbeBuild contains the probe. Installer-controlled shared files, user packages, and system files may still be written to C:. UAC or restart may be required. At least 40 GB free on D: is a conservative preflight floor, not a guarantee of sufficient space. Craft master is not pinned and may change; the test shell requires Qt >= 6.10. No shell registry changes, Explorer termination, automatic preview or desktop installation are performed.
-
-Logs: D:\Projects\PlasmaLogs. Rerun the same command after a failure; existing sources are reused without automatic overwrite. To update a downloaded source snapshot, move the old folder aside before running again, or use git pull for a clean Git checkout. Do not delete any existing project or toolchain without checking its contents.
-
-Full compilation remains blocked until the manifest and Craft recipes are reconstructed, pinned and verified. See windows11-build-and-test.md.
+Paths: D:\Projects\plasma-windows, D:\Projects\CraftRoot, D:\Projects\PlasmaTools and D:\Projects\PlasmaLogs. At least 40 GB free on D: is a preliminary floor, not a guarantee; Visual Studio may install shared files on C:. Existing source checkout is not overwritten. If downloaded with the old setup, move D:\Projects\plasma-windows aside before running, or git pull if it is a clean clone. Keep the first failing log and rerun after a fix. Never install the unvalidated shell on a physical host.

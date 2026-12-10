@@ -1,0 +1,71 @@
+# SPDX-License-Identifier: GPL-2.0-only
+# Run in the dedicated Craft MSVC x64 environment.
+[CmdletBinding()]
+param([Parameter(Mandatory=$true)][string]$CraftRoot,
+      [Parameter(Mandatory=$true)][string]$Python)
+$ErrorActionPreference='Stop'
+$src = Split-Path $PSScriptRoot -Parent
+$bp = Join-Path $CraftRoot 'etc\blueprints\locations\craft-blueprints-kde'
+$pin = '61e2618c29fa27f5ce76f7b1d14907462ef6d272'
+function Check-Native([string]$Name,[string[]]$ArgsList) {
+    Write-Host "> $Name $($ArgsList -join ' ')"
+    & $Name @ArgsList
+    if ($LASTEXITCODE -ne 0) { throw "$Name failed ($LASTEXITCODE)" }
+}
+if (-not (Test-Path (Join-Path $bp '.git'))) { throw "Craft blueprint Git checkout not found: $bp" }
+$marker = Join-Path $CraftRoot 'plasma-fork-blueprints.txt'
+if (-not (Test-Path $marker)) {
+    $dirty = & git -C $bp status --porcelain
+    if ($LASTEXITCODE -ne 0 -or $dirty) { throw 'Existing blueprint changes detected; use a fresh dedicated CraftRoot.' }
+    Check-Native 'git' @('-C',$bp,'fetch','origin',$pin)
+    Check-Native 'git' @('-C',$bp,'checkout','--detach',$pin)
+    Set-Content -LiteralPath $marker -Value $pin -Encoding ASCII
+} elseif ((Get-Content $marker -Raw).Trim() -ne $pin) { throw 'Unexpected blueprint baseline marker.' }
+$head = & git -C $bp rev-parse HEAD
+if ($LASTEXITCODE -ne 0 -or $head -ne $pin) { throw 'Blueprint baseline changed; use a dedicated CraftRoot.' }
+# Disable automatic recipe updates in this dedicated root, preserving the remaining settings.
+$settings = Join-Path $CraftRoot 'etc\CraftSettings.ini'
+if (Test-Path $settings) {
+    $content = Get-Content $settings -Raw
+    if ($content -match '(?im)^\s*EnableDailyUpdates\s*=') {
+        $content = [regex]::Replace($content,'(?im)^\s*EnableDailyUpdates\s*=.*$','EnableDailyUpdates = False')
+        [IO.File]::WriteAllText($settings,$content,(New-Object Text.UTF8Encoding($false)))
+    } else {
+        # Craft may not persist its default value. Explicitly add under Blueprints.
+        if ($content -match '(?im)^\[Blueprints\]\s*$') {
+            $content = [regex]::Replace($content,'(?im)^\[Blueprints\]\s*$',"[Blueprints]" + [Environment]::NewLine + "EnableDailyUpdates = False")
+            [IO.File]::WriteAllText($settings,$content,(New-Object Text.UTF8Encoding($false)))
+        }
+    }
+}
+Check-Native $Python @((Join-Path $src 'tools\configure-craft.py'),$bp)
+# Craft chooses dependencies from the pinned blueprint tree. Disable binary cache
+# for modified packages; do not claim success from an unpatched cached runtime.
+. (Join-Path $CraftRoot 'craft\craftenv.ps1')
+$env:CRAFT_ROOT = $CraftRoot
+$env:CMAKE_BUILD_PARALLEL_LEVEL = '4'
+$packages = @('qtbase','kconfig','kcoreaddons','kwindowsystem','kauth','kded','kiconthemes','kio','krunner','plasma-activities','plasma-activities-stats','libplasma','plasma5support','kactivitymanagerd')
+foreach ($package in $packages) {
+    Check-Native 'craft' @('--no-cache',$package)
+}
+# Compile the actual Plasma workspace and desktop, not the root Qt probe.
+# Missing KWin/ScreenSaver interface metadata is a build error; never fake success.
+foreach ($package in @('plasma-workspace','plasma-desktop')) {
+    Check-Native 'craft' @('--no-cache',$package)
+}
+foreach ($exe in @('plasmashell.exe','kded6.exe','kactivitymanagerd.exe','dbus-daemon.exe')) {
+    if (-not (Test-Path (Join-Path $CraftRoot "bin\$exe"))) { throw "Required binary missing: $exe" }
+}
+# Native plugin compilation from the actual VS developer environment.
+$vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\vswhere.exe'
+$vs = & $vswhere -latest -products '*' -version '[17.0,18.0)' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+if (-not $vs) { throw 'MSVC 2022 not found' }
+$vcvars = Join-Path $vs 'VC\Auxiliary\Build\vcvars64.bat'
+foreach ($file in @('build-startmenu.cmd','build-applets.cmd','build-trayhost.cmd')) {
+    $cmd = Join-Path $PSScriptRoot $file
+    Check-Native 'cmd.exe' @('/d','/s','/c',('""'+$vcvars+'" && call "'+$cmd+'""'))
+}
+Check-Native 'cmd.exe' @('/d','/c',(Join-Path $PSScriptRoot 'make-vm-package.cmd'))
+$zip = Join-Path $src 'vm-package\plasma-vm.zip'
+if (-not (Test-Path $zip)) { throw 'Runtime package missing' }
+Write-Host "Experimental Plasma runtime package: $zip" -ForegroundColor Green
