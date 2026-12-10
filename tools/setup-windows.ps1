@@ -35,6 +35,82 @@ function Find-Tool([string]$Name,[string]$Preferred) {
     if ($cmd -and $cmd.Source -notlike '*\WindowsApps\python*.exe') { return $cmd.Source }
     return $null
 }
+function Find-Python {
+    $ErrorActionPreference = 'Continue'
+    $candidates = New-Object 'System.Collections.Generic.List[string]'
+    $candidates.Add((Join-Path $tools 'Python\python.exe'))
+    foreach ($launcher in @(Get-Command py.exe -CommandType Application -ErrorAction SilentlyContinue)) {
+        if ($launcher.Source -like '*\WindowsApps\*') { continue }
+        foreach ($selector in @('-3.12','-3.11','-3.13','-3')) {
+            $result = & $launcher.Source $selector -c 'import sys; print(sys.executable)' 2>$null
+            if ($LASTEXITCODE -eq 0 -and $result) {
+                $candidates.Add([string]($result | Select-Object -Last 1))
+            }
+        }
+    }
+    foreach ($hive in @('HKCU:\Software\Python','HKLM:\Software\Python','HKLM:\Software\WOW6432Node\Python')) {
+        foreach ($company in @(Get-ChildItem -LiteralPath $hive -ErrorAction SilentlyContinue)) {
+            foreach ($tag in @(Get-ChildItem -LiteralPath $company.PSPath -ErrorAction SilentlyContinue)) {
+                $key = Get-Item -LiteralPath ($tag.PSPath + '\InstallPath') -ErrorAction SilentlyContinue
+                if ($key) {
+                    $exe = $key.GetValue('ExecutablePath')
+                    $dir = $key.GetValue('')
+                    if ($exe) { $candidates.Add([string]$exe) }
+                    if ($dir) { $candidates.Add((Join-Path $dir 'python.exe')) }
+                }
+            }
+        }
+    }
+    foreach ($cmd in @(Get-Command python.exe -All -CommandType Application -ErrorAction SilentlyContinue)) {
+        $candidates.Add($cmd.Source)
+    }
+    foreach ($parent in @("$env:LOCALAPPDATA\Programs\Python", $env:ProgramFiles, 'C:\', 'D:\', $tools)) {
+        foreach ($dir in @(Get-ChildItem -LiteralPath $parent -Directory -Filter 'Python*' -ErrorAction SilentlyContinue)) {
+            $candidates.Add((Join-Path $dir.FullName 'python.exe'))
+        }
+    }
+    foreach ($exe in @($candidates | Select-Object -Unique)) {
+        if ($exe -like '*\WindowsApps\*' -or -not (Test-Path -LiteralPath $exe -PathType Leaf)) { continue }
+        try {
+            $result = & $exe -c 'import sys,struct,platform; assert sys.version_info >= (3,11) and struct.calcsize("P")==8 and platform.machine().upper() in ("AMD64","X86_64"); print(sys.executable)' 2>$null
+            if ($LASTEXITCODE -eq 0 -and $result) {
+                return [string]($result | Select-Object -Last 1)
+            }
+        } catch { Write-Verbose "Python candidate unavailable: $exe" }
+    }
+    return $null
+}
+function Find-Git {
+    $ErrorActionPreference = 'Continue'
+    $candidates = @((Join-Path $tools 'Git\cmd\git.exe'),
+        "$env:ProgramFiles\Git\cmd\git.exe",
+        "$env:LOCALAPPDATA\Programs\Git\cmd\git.exe")
+    foreach ($cmd in @(Get-Command git.exe -All -CommandType Application -ErrorAction SilentlyContinue)) {
+        $candidates += $cmd.Source
+    }
+    foreach ($exe in $candidates) {
+        if (-not (Test-Path -LiteralPath $exe -PathType Leaf)) { continue }
+        try {
+            $null = & $exe --version 2>$null
+            if ($LASTEXITCODE -eq 0) { return $exe }
+        } catch { Write-Verbose "Git candidate unavailable: $exe" }
+    }
+    return $null
+}
+function Install-IfMissing([string]$Id,[string]$Location,[scriptblock]$Detect) {
+    $found = & $Detect
+    if ($found) { return $found }
+    $winget = Get-Command winget.exe -CommandType Application -ErrorAction Stop
+    $argsInstall = @('install','--id',$Id,'-e','--source','winget','--location',$Location,'--accept-package-agreements','--accept-source-agreements')
+    # Send installer output to the host, not the function's return value.
+    & $winget.Source @argsInstall | Out-Host
+    $code = $LASTEXITCODE
+    Refresh-Path
+    $found = & $Detect
+    if ($found -and ($code -eq 0 -or $code -eq -1978335189)) { return $found }
+    if ($code -ne 0) { throw "Winget $Id returned $code; no usable installation confirmed. Check installed tools and rerun." }
+    throw "$Id installed but no usable executable was found. Reopen the terminal and rerun."
+}
 function Find-VS {
     $where = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\vswhere.exe'
     if (-not (Test-Path $where)) { return $null }
@@ -80,24 +156,23 @@ try {
         }
     }
     $stage = 'install Windows toolchain'
-    $winget = Get-Command winget.exe -ErrorAction Stop
-    $env:Path = "$tools\Git\cmd;$tools\Python;$tools\Python\Scripts;$env:Path"
-    $git = Find-Tool 'git.exe' (Join-Path $tools 'Git\cmd\git.exe')
-    if (-not $git) {
-        Run $winget.Source @('install','--id','Git.Git','-e','--source','winget','--location',(Join-Path $tools 'Git'),'--accept-package-agreements','--accept-source-agreements')
-    }
-    $python = Find-Tool 'python.exe' (Join-Path $tools 'Python\python.exe')
-    if (-not $python) {
-        Run $winget.Source @('install','--id','Python.Python.3.12','-e','--source','winget','--location',(Join-Path $tools 'Python'),'--accept-package-agreements','--accept-source-agreements')
-    }
     Refresh-Path
-    $git = Find-Tool 'git.exe' (Join-Path $tools 'Git\cmd\git.exe')
-    $python = Find-Tool 'python.exe' (Join-Path $tools 'Python\python.exe')
-    if (-not $git -or -not $python) { throw 'Git/Python not discoverable after install; reopen CMD and rerun.' }
-    Run $python @('-c','import sys; assert sys.version_info >= (3,11), "Python >= 3.11 required"')
-    Run $python @('-m','pip','install','--user','certifi')
+    $git = Install-IfMissing 'Git.Git' (Join-Path $tools 'Git') { Find-Git }
+    $python = Install-IfMissing 'Python.Python.3.12' (Join-Path $tools 'Python') { Find-Python }
+    Write-Host "Using Git: $git"
+    Write-Host "Using Python: $python"
+    $pythonDir = Split-Path -Parent $python
+    $env:Path = (Split-Path -Parent $git) + ';' + $pythonDir + ';' + (Join-Path $pythonDir 'Scripts') + ';' + $env:Path
+    Run $python @('-c','import sys; print(sys.version)')
+    $certifiCheck = & $python -c 'import importlib.util; print(int(importlib.util.find_spec("certifi") is not None))'
+    if ($LASTEXITCODE -ne 0 -or $certifiCheck -ne '1') {
+        & $python -m pip --version | Out-Host
+        if ($LASTEXITCODE -ne 0) { Run $python @('-m','ensurepip','--upgrade') }
+        Run $python @('-m','pip','install','--user','certifi')
+    }
     $vs = Find-VS
     if (-not $vs) {
+        $winget = Get-Command winget.exe -CommandType Application -ErrorAction Stop
         $argsVS = '--passive --wait --norestart --installPath D:\Projects\PlasmaTools\VS2022 --path cache=D:\Projects\PlasmaTools\VSCache --add Microsoft.VisualStudio.Workload.VCTools --add Microsoft.VisualStudio.Component.VC.Tools.x86.x64 --add Microsoft.VisualStudio.Component.Windows10SDK.19041 --add Microsoft.VisualStudio.Component.VC.CMake.Project'
         Run $winget.Source @('install','--id','Microsoft.VisualStudio.2022.BuildTools','-e','--source','winget','--override',$argsVS,'--accept-package-agreements','--accept-source-agreements')
         $vs = Find-VS
