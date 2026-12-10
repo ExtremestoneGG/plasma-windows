@@ -1,11 +1,11 @@
 # SPDX-License-Identifier: GPL-2.0-only
 # One-command experimental build bootstrap. Never changes the Windows shell.
 [CmdletBinding()]
-param([switch]$ProbeOnly)
+param([switch]$ProbeOnly,[string]$SourceRoot)
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 $root = 'D:\Projects'
-$src = Join-Path $root 'plasma-windows'
+$src = if ($SourceRoot) { $SourceRoot } else { Join-Path $root 'plasma-windows' }
 $craftRoot = Join-Path $root 'CraftRoot'
 $tools = Join-Path $root 'PlasmaTools'
 $logs = Join-Path $root 'PlasmaLogs'
@@ -19,6 +19,12 @@ New-Item -ItemType Directory -Force -Path $root,$tools,$logs | Out-Null
 $log = Join-Path $logs ('setup-' + (Get-Date -Format 'yyyyMMdd-HHmmss') + '.log')
 Start-Transcript -Path $log | Out-Null
 $stage = 'initialization'
+function Publish-Step([int]$Done,[string]$Activity) {
+    if ($env:PLASMA_PROGRESS_FILE) {
+        Add-Content -LiteralPath $env:PLASMA_PROGRESS_FILE -Value "$Done|$Activity" -Encoding UTF8
+    }
+    Write-Host "[checkpoint $Done/28] $Activity"
+}
 function Run([string]$Exe, [string[]]$Arguments) {
     Write-Host ('> ' + $Exe + ' ' + ($Arguments -join ' ')) -ForegroundColor Cyan
     & $Exe @Arguments
@@ -212,6 +218,7 @@ function Find-VS {
     return $null
 }
 try {
+    Publish-Step 0 'Preparing source'
     $stage = 'download source'
     $env:TEMP = Join-Path $tools 'Temp'
     $env:TMP = $env:TEMP
@@ -230,6 +237,7 @@ try {
         Move-Item -LiteralPath $folder -Destination $src
     } else { Write-Host "Reusing source at $src (not automatically overwritten). Ensure it contains the latest setup files." }
     if (-not $ProbeOnly -and -not (Test-Path (Join-Path $src 'tools\build-plasma.ps1'))) { throw 'Old source snapshot. Move D:\Projects\plasma-windows aside, then rerun this setup.' }
+    Publish-Step 1 'Checking source manifest'
     $stage = 'source manifest check'
     $manifest = Get-Content (Join-Path $src 'upstream-versions.json') -Raw | ConvertFrom-Json
     $issues = @()
@@ -248,8 +256,9 @@ try {
             throw 'Source manifest discrepancies detected. Update the source snapshot before trying the full build.'
         }
     }
+    Publish-Step 2 'Checking Git, Python and MSVC'
     $stage = 'install Windows toolchain'
-    Write-Host 'Setup revision: cpython-externals-v5'
+    Write-Host 'Setup revision: progress-v6'
     Refresh-Path
     $git = Install-IfMissing 'Git.Git' (Join-Path $tools 'Git') { Find-Git }
     $python = Get-BuildPython
@@ -279,8 +288,9 @@ try {
         $vs = Find-VS
         if (-not $vs) { throw 'MSVC v143 not discoverable; check Visual Studio Installer and restart if requested.' }
     }
+    Publish-Step 3 'Resuming KDE Craft bootstrap'
     $stage = 'install KDE Craft'
-    $env:CRAFT_LOG_FILE = Join-Path $logs ('craft-' + (Get-Date -Format 'yyyyMMdd-HHmmss') + '.log')
+    if (-not $env:CRAFT_LOG_FILE) { $env:CRAFT_LOG_FILE = Join-Path $logs ('craft-' + (Get-Date -Format 'yyyyMMdd-HHmmss') + '.log') }
     Write-Host "Detailed Craft log: $env:CRAFT_LOG_FILE"
     $craftEnv = Join-Path $craftRoot 'craft\craftenv.ps1'
     if (-not (Test-Path $craftEnv)) {
@@ -306,10 +316,12 @@ try {
         }
     }
     if (-not (Test-Path $craftEnv)) { throw 'Craft bootstrap did not create craftenv.ps1.' }
-    . $craftEnv
+    $craftScript = Join-Path $craftRoot 'craft\bin\craft.py'
+    if (-not (Test-Path $craftScript)) { throw 'Craft CLI missing after bootstrap.' }
+    Publish-Step 4 'Craft ready; preparing pinned recipes'
     $stage = 'build'
     if ($ProbeOnly) {
-        Run 'craft' @('qtbase')
+        Run $python @($craftScript,'qtbase')
         $build = Join-Path $root 'PlasmaProbeBuild'
         $cmake = Get-Command cmake.exe -ErrorAction SilentlyContinue
         if (-not $cmake) {
@@ -322,6 +334,7 @@ try {
     } else {
         Run 'powershell.exe' @('-NoProfile','-ExecutionPolicy','Bypass','-File',(Join-Path $src 'tools\build-plasma.ps1'),'-CraftRoot',$craftRoot,'-Python',$python)
     }
+    Publish-Step 28 'Build complete'
 } catch {
     Write-Host "STOPPED at $stage : $($_.Exception.Message)" -ForegroundColor Red
     Write-Host "Log: $log"

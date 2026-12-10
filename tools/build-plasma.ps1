@@ -7,6 +7,12 @@ $ErrorActionPreference='Stop'
 $src = Split-Path $PSScriptRoot -Parent
 $bp = Join-Path $CraftRoot 'etc\blueprints\locations\craft-blueprints-kde'
 $pin = '61e2618c29fa27f5ce76f7b1d14907462ef6d272'
+function Publish-Step([int]$Done,[string]$Activity) {
+    if ($env:PLASMA_PROGRESS_FILE) {
+        Add-Content -LiteralPath $env:PLASMA_PROGRESS_FILE -Value "$Done|$Activity" -Encoding UTF8
+    }
+    Write-Host "[checkpoint $Done/28] $Activity"
+}
 function Check-Native([string]$Name,[string[]]$ArgsList) {
     Write-Host "> $Name $($ArgsList -join ' ')"
     & $Name @ArgsList
@@ -41,19 +47,28 @@ if (Test-Path $settings) {
 Check-Native $Python @((Join-Path $src 'tools\configure-craft.py'),$bp)
 # Craft chooses dependencies from the pinned blueprint tree. Disable binary cache
 # for modified packages; do not claim success from an unpatched cached runtime.
-. (Join-Path $CraftRoot 'craft\craftenv.ps1')
+$craftScript = Join-Path $CraftRoot 'craft\bin\craft.py'
+if (-not (Test-Path $craftScript)) { throw 'Craft CLI missing.' }
 $env:CRAFT_ROOT = $CraftRoot
 $env:CMAKE_BUILD_PARALLEL_LEVEL = '4'
 $packages = @('qtbase','kconfig','kcoreaddons','kwindowsystem','kauth','kded','kiconthemes','kio','krunner','plasma-activities','plasma-activities-stats','libplasma','plasma5support','kactivitymanagerd')
+$done = 5
 foreach ($package in $packages) {
-    Check-Native 'craft' @('--no-cache',$package)
+    Publish-Step $done "Building target: $package"
+    Check-Native $Python @($craftScript,'--no-cache',$package)
+    $done++
 }
 # Compile the actual Plasma workspace and desktop, not the root Qt probe.
 # Missing KWin/ScreenSaver interface metadata is a build error; never fake success.
+Publish-Step 19 'Preparing D-Bus interface metadata'
 & (Join-Path $PSScriptRoot 'install-dbus-interfaces.ps1') -CraftRoot $CraftRoot
+$done = 20
 foreach ($package in @('plasma-workspace','plasma-desktop')) {
-    Check-Native 'craft' @('--no-cache',$package)
+    Publish-Step $done "Building target: $package"
+    Check-Native $Python @($craftScript,'--no-cache',$package)
+    $done++
 }
+Publish-Step 22 'Checking required Plasma executables'
 foreach ($exe in @('plasmashell.exe','kded6.exe','kactivitymanagerd.exe','dbus-daemon.exe')) {
     if (-not (Test-Path (Join-Path $CraftRoot "bin\$exe"))) { throw "Required binary missing: $exe" }
 }
@@ -62,11 +77,16 @@ $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer
 $vs = & $vswhere -latest -products '*' -version '[17.0,18.0)' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
 if (-not $vs) { throw 'MSVC 2022 not found' }
 $vcvars = Join-Path $vs 'VC\Auxiliary\Build\vcvars64.bat'
+$done = 23
 foreach ($file in @('build-startmenu.cmd','build-applets.cmd','build-trayhost.cmd')) {
+    Publish-Step $done "Native component: $file"
     $cmd = Join-Path $PSScriptRoot $file
     Check-Native 'cmd.exe' @('/d','/s','/c',('""'+$vcvars+'" && call "'+$cmd+'""'))
+    $done++
 }
+Publish-Step 26 'Packing runtime ZIP'
 Check-Native 'cmd.exe' @('/d','/c',(Join-Path $PSScriptRoot 'make-vm-package.cmd'))
+Publish-Step 27 'Verifying runtime archive'
 $zip = Join-Path $src 'vm-package\plasma-vm.zip'
 if (-not (Test-Path $zip)) { throw 'Runtime package missing' }
 Write-Host "Experimental Plasma runtime package: $zip" -ForegroundColor Green

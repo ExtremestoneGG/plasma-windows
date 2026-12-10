@@ -19,3 +19,7 @@ The historical Craft recipe for liblzma 5.2.3 uses an obsolete HTTP URL. The set
 ## CPython 3.14.6 bootstrap recovery
 
 Craft's historical Python recipe still builds vendored zlib-ng, mpdecimal and zstd, but does not fetch their sources. Setup now clones the exact CPython source-deps tags and verifies their pinned commits, uses a persistent EXTERNALS_DIR (as supported by CPython PCbuild/python.props), and resumes the same bootstrap transaction. It does not replace the host Python or clear Craft's installed package database. Detailed Craft logs are directed to PlasmaLogs with a separate filename. These changes are source-reviewed but not yet tested on Windows.
+
+## Progress UI (PowerShell 5.1)
+
+`tools/start-progress.ps1 -Revision <commit>` downloads an immutable source snapshot, retains the existing CraftRoot, and launches setup with a checkpoint progress bar. Overall percent means 28 completed checkpoints, not percent of wall-clock time; Ninja task counts are local compiler progress only. Output and errors are redirected to separate logs; detailed Craft logs are also retained. The wrapper checks for active build processes and refuses concurrent runs. The build invokes the Craft CLI by its explicit path to avoid PowerShell's case-insensitive CraftRoot/CRAFT_ROOT conflict. No Windows shell settings are changed. Windows runtime validation is still required.
