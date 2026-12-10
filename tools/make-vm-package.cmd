@@ -40,7 +40,7 @@ if errorlevel 8 (
 )
 
 rem Drop the session scripts into the archive root next to bin\.
-for %%F in (deploy-vm.cmd session-shell.cmd plasma-common.cmd plasma-shell.cmd benchmark-shell.ps1) do (
+for %%F in (deploy-vm.cmd session-shell.cmd plasma-common.cmd plasma-shell.cmd benchmark-shell.ps1 display-diagnostics.ps1) do (
     copy /y "%~dp0%%F" "%STAGE%\" >nul
     if errorlevel 1 exit /b 1
 )
