@@ -125,6 +125,29 @@ $craftScript = Join-Path $CraftRoot 'craft\bin\craft.py'
 if (-not (Test-Path $craftScript)) { throw 'Craft CLI missing.' }
 $env:CRAFT_ROOT = $CraftRoot
 $env:CMAKE_BUILD_PARALLEL_LEVEL = '4'
+# The virtual/base recipe depends on the two repository updater packages.
+# Pinning a checkout alone is insufficient: Craft will otherwise queue them
+# as outdated and check out master again. Exclude only these two already
+# provisioned source repositories, not virtual/base or any build dependency.
+$craftArgs = @(
+    $craftScript,
+    '--no-cache',
+    '--options','[BlueprintVersions]EnableDailyUpdates=False',
+    '--options','craft/craft-core.ignored=True',
+    '--options','craft/craft-blueprints-kde.ignored=True'
+)
+function Assert-RepositoryPins {
+    $coreHead = & git -C (Join-Path $CraftRoot 'craft') rev-parse HEAD
+    if ($LASTEXITCODE -ne 0 -or $coreHead -ne 'b575e0de959a88ed68be065ee01bcb8e13725eab') { throw 'Craft core changed during build; refusing to continue.' }
+    $recipeHead = & git -C $bp rev-parse HEAD
+    if ($LASTEXITCODE -ne 0 -or $recipeHead -ne $pin) { throw 'KDE recipes changed during build; refusing to continue.' }
+}
+function Invoke-PinnedCraft([string[]]$Targets) {
+    Assert-RepositoryPins
+    Check-Native $Python ($craftArgs + $Targets)
+    Assert-RepositoryPins
+}
+Write-Host 'Repository self-updates disabled for all build/probe calls.'
 # Fully qualified recipe paths avoid virtual aliases such as libs/qt/qtbase.
 $packages = @(
     'libs/qt6/qtbase',
@@ -154,12 +177,12 @@ foreach ($target in $allTargets) {
 # Probe the dependency graph before starting the potentially expensive Qt build.
 # Craft --probe lists planned builds without performing compilation.
 Publish-Step 5 'Checking complete Qt/KDE dependency plan (no compilation)'
-Check-Native $Python (@($craftScript,'--no-cache','--probe') + $allTargets)
+Invoke-PinnedCraft (@('--probe') + $allTargets)
 Write-Host 'Dependency plan resolved; starting native compilation.'
 $done = 5
 foreach ($package in $packages) {
     Publish-Step $done "Building target: $package"
-    Check-Native $Python @($craftScript,'--no-cache',$package)
+    Invoke-PinnedCraft @($package)
     $done++
 }
 # Compile the actual Plasma workspace and desktop, not the root Qt probe.
@@ -169,7 +192,7 @@ Publish-Step 19 'Preparing D-Bus interface metadata'
 $done = 20
 foreach ($package in $desktopPackages) {
     Publish-Step $done "Building target: $package"
-    Check-Native $Python @($craftScript,'--no-cache',$package)
+    Invoke-PinnedCraft @($package)
     $done++
 }
 Publish-Step 22 'Checking required Plasma executables'
