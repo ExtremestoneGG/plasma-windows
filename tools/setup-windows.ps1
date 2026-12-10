@@ -140,6 +140,39 @@ function Install-IfMissing([string]$Id,[string]$Location,[scriptblock]$Detect) {
     if ($code -ne 0) { throw "Winget $Id returned $code; no usable installation confirmed. Check installed tools and rerun." }
     throw "$Id installed but no usable executable was found. Reopen the terminal and rerun."
 }
+function Seed-LegacyLzma {
+    # Exact archive/hash from the pinned Craft bootstrap recipe.
+    $dir = Join-Path $craftRoot 'download\archives\libs\liblzma'
+    $archive = Join-Path $dir 'xz-5.2.3.tar.xz'
+    $expected = '7876096b053ad598c31f6df35f7de5cd9ff2ba3162e5a5554e4fc198447e0347'
+    New-Item -ItemType Directory -Force -Path $dir | Out-Null
+    if ((Test-Path -LiteralPath $archive -PathType Leaf) -and ((Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash -eq $expected)) {
+        Write-Host 'Reusing verified liblzma source archive.'
+        return
+    }
+    $urls = @(
+        'https://downloads.sourceforge.net/project/lzmautils/xz-5.2.3.tar.xz',
+        'https://sourceforge.net/projects/lzmautils/files/xz-5.2.3.tar.xz/download',
+        'https://tukaani.org/xz/xz-5.2.3.tar.xz'
+    )
+    foreach ($url in $urls) {
+        $tmp = "$archive.download-$([Guid]::NewGuid().ToString('N'))"
+        try {
+            Write-Host "Fetching pinned liblzma archive from $url"
+            & curl.exe -fL --retry 2 --connect-timeout 20 --max-time 180 $url -o $tmp
+            if ($LASTEXITCODE -ne 0) { throw 'Download failed.' }
+            if ((Get-FileHash -LiteralPath $tmp -Algorithm SHA256).Hash -ne $expected) { throw 'Unexpected archive SHA256.' }
+            Move-Item -LiteralPath $tmp -Destination $archive -Force
+            Write-Host 'liblzma source SHA256 verified.'
+            return
+        } catch {
+            Write-Warning $_.Exception.Message
+        } finally {
+            if (Test-Path -LiteralPath $tmp) { Remove-Item -LiteralPath $tmp -Force }
+        }
+    }
+    throw 'No mirror returned the exact expected liblzma archive. Existing build files were preserved.'
+}
 function Find-VS {
     $where = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\vswhere.exe'
     if (-not (Test-Path $where)) { return $null }
@@ -185,7 +218,7 @@ try {
         }
     }
     $stage = 'install Windows toolchain'
-    Write-Host 'Setup revision: python-isolated-v3'
+    Write-Host 'Setup revision: craft-resume-v4'
     Refresh-Path
     $git = Install-IfMissing 'Git.Git' (Join-Path $tools 'Git') { Find-Git }
     $python = Get-BuildPython
@@ -218,9 +251,25 @@ try {
     $stage = 'install KDE Craft'
     $craftEnv = Join-Path $craftRoot 'craft\craftenv.ps1'
     if (-not (Test-Path $craftEnv)) {
-        $bootstrap = Join-Path $tools 'CraftBootstrap.py'
-        Invoke-WebRequest -UseBasicParsing -Uri 'https://raw.githubusercontent.com/KDE/craft/b575e0de959a88ed68be065ee01bcb8e13725eab/setup/CraftBootstrap.py' -OutFile $bootstrap
-        Run $python @($bootstrap,'--prefix',$craftRoot,'--branch','b575e0de959a88ed68be065ee01bcb8e13725eab','--use-defaults')
+        Seed-LegacyLzma
+        $partial = Join-Path $craftRoot 'craft-tmp\bin\craft.py'
+        $installed = Join-Path $craftRoot 'craft\bin\craft.py'
+        $settings = Join-Path $craftRoot 'etc\CraftSettings.ini'
+        if ((Test-Path $partial) -and (Test-Path $settings)) {
+            Write-Host 'Resuming existing Craft bootstrap; installed packages and archives are preserved.' -ForegroundColor Green
+            # The upstream setup wizard refuses a nonempty root. Resume the same
+            # package transaction using its existing Craft script and package DB.
+            $runner = $partial
+            if (Test-Path $installed) { $runner = $installed }
+            Run $python @($runner,'craft')
+            if (-not (Test-Path $craftEnv)) { throw 'Resumed Craft transaction did not install craftenv.ps1.' }
+            # Optional bootstrap shelf (start-menu entry/log coloring/toast) is
+            # not required for the build; leave it and craft-tmp intact for recovery.
+        } else {
+            $bootstrap = Join-Path $tools 'CraftBootstrap.py'
+            Invoke-WebRequest -UseBasicParsing -Uri 'https://raw.githubusercontent.com/KDE/craft/b575e0de959a88ed68be065ee01bcb8e13725eab/setup/CraftBootstrap.py' -OutFile $bootstrap
+            Run $python @($bootstrap,'--prefix',$craftRoot,'--branch','b575e0de959a88ed68be065ee01bcb8e13725eab','--use-defaults')
+        }
     }
     if (-not (Test-Path $craftEnv)) { throw 'Craft bootstrap did not create craftenv.ps1.' }
     . $craftEnv

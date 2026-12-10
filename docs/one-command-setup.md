@@ -11,3 +11,7 @@ Paths: D:\Projects\plasma-windows, D:\Projects\CraftRoot, D:\Projects\PlasmaTool
 ## Python recovery
 
 The setup uses a quote-safe interpreter probe compatible with Windows PowerShell 5.1. If no working x64 Python is found, it downloads the official CPython 3.12.10 NuGet package into the dedicated `D:\Projects\PlasmaTools\Python312` directory and bootstraps pip if needed. It no longer invokes Winget for Python. Existing Python installations and registry entries are left alone. The package is a build tool, not a system-wide Python install. See https://docs.python.org/3.12/using/windows.html#the-nuget-org-packages and https://www.nuget.org/packages/python/3.12.10. This recovery path is not yet runtime-tested on Windows.
+
+## Recover an interrupted Craft bootstrap
+
+The historical Craft recipe for liblzma 5.2.3 uses an obsolete HTTP URL. The setup now preloads the exact source archive from HTTPS mirrors into Craft's download cache and checks the original pinned SHA256. No hash check is disabled. This old liblzma is retained solely for compatibility with the experimental historical bootstrap; update and security review before distributing runtime packages. If craft-tmp/bin/craft.py and etc/CraftSettings.ini exist, setup resumes the existing package transaction rather than restarting the upstream wizard (which refuses a nonempty prefix). Installed packages, downloaded archives and partial bootstrap files are preserved. Optional bootstrap shelf setup is skipped during recovery. Windows recovery still requires validation.
