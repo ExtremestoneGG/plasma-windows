@@ -258,7 +258,7 @@ try {
     }
     Publish-Step 2 'Checking Git, Python and MSVC'
     $stage = 'install Windows toolchain'
-    Write-Host 'Setup revision: patch-encoding-v7'
+    Write-Host 'Setup revision: blueprint-overlap-v8'
     Refresh-Path
     $git = Install-IfMissing 'Git.Git' (Join-Path $tools 'Git') { Find-Git }
     $python = Get-BuildPython

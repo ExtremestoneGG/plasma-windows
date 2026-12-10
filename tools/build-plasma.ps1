@@ -18,6 +18,41 @@ function Check-Native([string]$Name,[string[]]$ArgsList) {
     & $Name @ArgsList
     if ($LASTEXITCODE -ne 0) { throw "$Name failed ($LASTEXITCODE)" }
 }
+# Craft core may have migrated recipes that also exist in the historical KDE
+# checkout. Its loader merges directory trees and rejects duplicate leaves.
+# Keep the core's own copy; move the old duplicate outside all blueprint roots.
+function Resolve-BlueprintOverlap {
+    $core = Join-Path $CraftRoot 'craft\blueprints'
+    if (-not (Test-Path -LiteralPath $core -PathType Container)) { throw "Craft core blueprints missing: $core" }
+    $archive = Join-Path $CraftRoot 'plasma-blueprint-overlap-backup'
+    $overlaps = @()
+    foreach ($file in @(Get-ChildItem -LiteralPath $core -Filter '*.py' -File -Recurse)) {
+        if ($file.BaseName -ne $file.Directory.Name) { continue }
+        $relative = $file.FullName.Substring($core.Length).TrimStart('\','/')
+        if (($relative -split '[\\/]') | Where-Object { $_.StartsWith('.') -or $_ -eq '__pycache__' }) { continue }
+        $other = Join-Path $bp $relative
+        if (-not (Test-Path -LiteralPath $other -PathType Leaf)) { continue }
+        # Never remove a fork-owned patched recipe, or a category containing other recipes.
+        if ($relative -notmatch '^(libs|dev-utils|core)[\\/]') {
+            throw "Unexpected overlapping KDE recipe: $relative. No recipe removed."
+        }
+        $oldDir = Split-Path -Parent $other
+        $childRecipes = @(Get-ChildItem -LiteralPath $oldDir -Filter '*.py' -File -Recurse | Where-Object {
+            $_.FullName -ne $other -and $_.BaseName -eq $_.Directory.Name
+        })
+        if ($childRecipes.Count) { throw "Overlapping category has nested recipes: $relative" }
+        $overlaps += [pscustomobject]@{ Relative=$relative; Directory=$oldDir }
+    }
+    foreach ($item in $overlaps) {
+        $relDir = Split-Path -Parent $item.Relative
+        $backup = Join-Path $archive $relDir
+        if (Test-Path -LiteralPath $backup) { $backup += '-' + [Guid]::NewGuid().ToString('N') }
+        New-Item -ItemType Directory -Force -Path (Split-Path -Parent $backup) | Out-Null
+        Move-Item -LiteralPath $item.Directory -Destination $backup
+        Write-Host "Resolved duplicate $($item.Relative); using Craft core recipe. Backup: $backup"
+    }
+    Write-Host "Blueprint overlap preflight: $($overlaps.Count) duplicates resolved."
+}
 if (-not (Test-Path (Join-Path $bp '.git'))) { throw "Craft blueprint Git checkout not found: $bp" }
 $marker = Join-Path $CraftRoot 'plasma-fork-blueprints.txt'
 if (-not (Test-Path $marker)) {
@@ -44,6 +79,7 @@ if (Test-Path $settings) {
         }
     }
 }
+Resolve-BlueprintOverlap
 Check-Native $Python @((Join-Path $src 'tools\configure-craft.py'),$bp)
 # Craft chooses dependencies from the pinned blueprint tree. Disable binary cache
 # for modified packages; do not claim success from an unpatched cached runtime.

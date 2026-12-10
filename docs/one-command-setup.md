@@ -27,3 +27,7 @@ Craft's historical Python recipe still builds vendored zlib-ng, mpdecimal and zs
 ## Patch encoding recovery (V7)
 
 The overlay reader now detects UTF-8 (including BOM), UTF-16 and UTF-32 BOMs, normalizes newlines and patch path separators, checks manifest hashes and checks all patch files before writing recipe overlays. Recipe text is generated and parsed before the recipe write pass. The original source patches are left unchanged; existing partial overlays can be regenerated using the same pinned blueprint checkout. The progress wrapper retains the process handle and reports longer error tails. No Windows end-to-end build has been performed by the maintainer.
+
+## Blueprint overlap recovery (V8)
+
+The bootstrap installs a newer Craft core, which now contains libs/libzstd; the historical KDE recipe tree also contains it. The Craft loader rejects the duplicate. The build preflight detects matching recipe paths in both roots, preserves the current core's recipe, and moves the redundant legacy leaf directory into `CraftRoot/plasma-blueprint-overlap-backup` outside both scanned roots. It refuses unexpected KDE category collisions and nested recipes rather than deleting them. The installed package database, downloads and compiled files are not reset. The current core master and pinned KDE blueprint trees were compared; libzstd is the one known exact duplicate. Windows execution is not yet validated.
