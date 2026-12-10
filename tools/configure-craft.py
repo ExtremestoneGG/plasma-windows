@@ -65,7 +65,7 @@ DEPS = {
     "plasma-desktop": "qtbase qtdeclarative qt5compat qtshadertools qtsvg plasma-workspace plasma5support libplasma plasma-activities plasma-activities-stats".split()+KF_DESKTOP,
     "kactivitymanagerd": "qtbase kdbusaddons ki18n kcrash kio".split(),
 }
-EXTRA = {"plasma-workspace": KF_WORKSPACE+QT_WORKSPACE+"qcoro plasma-activities plasma-activities-stats libplasma dbus pkgconf".split()}
+EXTRA = {"plasma-workspace": KF_WORKSPACE+QT_WORKSPACE+"qcoro plasma-activities plasma-activities-stats libplasma dbus".split()}
 # KWin is NOT built; the separate interface installation stage supplies its XML.
 REMOVE = {"plasma-workspace": {"kde/plasma/kwin"}}
 for name, rel in MAP.items():
@@ -114,6 +114,7 @@ for name, rel in MAP.items():
     overlay = f'''
 {MARK}
 from CraftCore import CraftCore as _ForkCraftCore
+from Utils.CraftHash import HashAlgorithm as _ForkHashAlgorithm
 _ForkOriginalInfo = subinfo
 class subinfo(_ForkOriginalInfo):
     def registerOptions(self):
@@ -125,11 +126,14 @@ class subinfo(_ForkOriginalInfo):
         if v not in self.targets:
             raise RuntimeError("Pinned source target missing: " + v)
         self.defaultTarget = v
+        self.targetDigests[v] = ([{spec["sha256"]!r}], _ForkHashAlgorithm.SHA256)
+        self.targetDigestUrls.pop(v, None)
         patches = self.patchToApply.get(v, [])
         if isinstance(patches, tuple):
             patches = [patches]
         self.patchToApply[v] = list(patches) + {[(p,1) for p in spec["patches"]]!r}
         self.patchLevel[v] = int(self.patchLevel.get(v, 0)) + 100
+        self.options.package.disableBinaryCache = True
     def setDependencies(self):
         super().setDependencies()
         for key in {sorted(REMOVE.get(name,set()))!r}:

@@ -107,8 +107,8 @@ try {
     $craftEnv = Join-Path $craftRoot 'craft\craftenv.ps1'
     if (-not (Test-Path $craftEnv)) {
         $bootstrap = Join-Path $tools 'CraftBootstrap.py'
-        Invoke-WebRequest -UseBasicParsing -Uri 'https://raw.githubusercontent.com/KDE/craft/master/setup/CraftBootstrap.py' -OutFile $bootstrap
-        Run $python @($bootstrap,'--prefix',$craftRoot,'--use-defaults')
+        Invoke-WebRequest -UseBasicParsing -Uri 'https://raw.githubusercontent.com/KDE/craft/b575e0de959a88ed68be065ee01bcb8e13725eab/setup/CraftBootstrap.py' -OutFile $bootstrap
+        Run $python @($bootstrap,'--prefix',$craftRoot,'--branch','b575e0de959a88ed68be065ee01bcb8e13725eab','--use-defaults')
     }
     if (-not (Test-Path $craftEnv)) { throw 'Craft bootstrap did not create craftenv.ps1.' }
     . $craftEnv

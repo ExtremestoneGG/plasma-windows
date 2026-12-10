@@ -118,7 +118,8 @@
                 "0004-windows-m36-shell.patch",
                 "0005-windows-panel-activatable.patch",
                 "0006-windows-workarea-debounce.patch",
-                "0007-windows-session-backend.patch"
+                "0007-windows-session-backend.patch",
+                "0008-windows-notification-screen-dependency.patch"
             ]
         },
         "plasma5support": {

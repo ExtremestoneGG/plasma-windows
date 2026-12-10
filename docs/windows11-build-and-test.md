@@ -14,7 +14,7 @@ In PowerShell:
     . D:\Projects\CraftRoot\craft\craftenv.ps1
     powershell -NoProfile -File tools\bootstrap.ps1 -CraftRoot $env:CRAFT_ROOT
 
-**Known blocker:** The parent uses locally modified Craft recipes (platform restrictions, patchToApply, pinned versions, optional flags) and a manual kactivitymanagerd build. Full recipes are not in this repository. The manifest lists a missing kauth patch and omits newer workspace patches. The stricter preflight intentionally fails on discrepancies. Reconcile against patches/PATCHES.md, upstream-versions.json and the historical upstream README; do not invent missing patches or bypass checks. Pin Qt 6.11.1, KF 6.28.0 and Plasma 6.7.4, verify tarball hashes, register correct patch order, reproduce the manual component. A fully automated fresh build is not available yet.
+**Experimental automated reconstruction:** the default setup now applies fork-owned recipe overlays to a pinned historical Craft tree, validates the corrected patch manifest, registers the source digests, installs KDE D-Bus client interface declarations and attempts the real workspace build. It no longer intentionally exits before compilation. The complete dependency graph and runtime are not yet verified; keep the first error log. See [one-command setup](one-command-setup.md).
 
 Once recipes are prepared, run bootstrap with -Sync and ensure exit 0. Build via Craft in dependency order (craft --no-cache <package>, e.g. plasma-workspace and plasma-desktop). From x64 MSVC developer prompt, build native plugins with tools/build-applets.cmd, tools/build-startmenu.cmd and tools/build-trayhost.cmd; follow upstream notes for remaining components. Verify all exit codes and binaries. A successful preflight is not proof of compilation.
 

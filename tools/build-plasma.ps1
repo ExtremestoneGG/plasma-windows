@@ -50,6 +50,7 @@ foreach ($package in $packages) {
 }
 # Compile the actual Plasma workspace and desktop, not the root Qt probe.
 # Missing KWin/ScreenSaver interface metadata is a build error; never fake success.
+& (Join-Path $PSScriptRoot 'install-dbus-interfaces.ps1') -CraftRoot $CraftRoot
 foreach ($package in @('plasma-workspace','plasma-desktop')) {
     Check-Native 'craft' @('--no-cache',$package)
 }

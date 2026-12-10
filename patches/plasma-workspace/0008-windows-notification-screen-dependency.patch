@@ -1,0 +1,26 @@
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -91,5 +91,8 @@ set_package_properties(KSysGuard PROPERTIES
+     TYPE OPTIONAL
+ )
+-find_package(KF6Screen ${PROJECT_DEP_VERSION} CONFIG REQUIRED)
++# Windows notification screen tracking uses QScreen, not libkscreen.
++if(NOT WIN32)
++    find_package(KF6Screen ${PROJECT_DEP_VERSION} CONFIG REQUIRED)
++endif()
+ if (WITH_WAYLAND)
+     find_package(LayerShellQt ${PROJECT_DEP_VERSION} CONFIG REQUIRED)
+diff --git a/libnotificationmanager/CMakeLists.txt b/libnotificationmanager/CMakeLists.txt
+--- a/libnotificationmanager/CMakeLists.txt
++++ b/libnotificationmanager/CMakeLists.txt
+@@ -101,6 +101,8 @@ target_link_libraries(notificationmanager
+         Plasma::Plasma
+         PW::LibTaskManager
+-        KF6::Screen
+         KF6::Service
+     )
++if(NOT WIN32)
++    target_link_libraries(notificationmanager PRIVATE KF6::Screen)
++endif()
+ if (TARGET PkgConfig::Flatpak)
