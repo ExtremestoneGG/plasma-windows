@@ -5,6 +5,11 @@ on:
     branches: [master]
     paths:
       - '.github/workflows/plasma-cloud-build.yml'
+      - 'tools/setup-windows.ps1'
+      - 'tools/build-plasma.ps1'
+      - 'tools/configure-craft.py'
+      - 'patches/**'
+      - 'upstream-versions.json'
 
 permissions:
   contents: read
@@ -69,7 +74,7 @@ jobs:
             $null = [System.Management.Automation.Language.Parser]::ParseFile($file,[ref]$tokens,[ref]$parseErrors)
             if ($parseErrors.Count) { $parseErrors | Out-Host; throw "Syntax validation failed: $file" }
           }
-      - name: Compile Qt, KDE Frameworks and Plasma (isolated native PATH)
+      - name: Compile Qt, KDE Frameworks and Plasma (Git cmd only)
         timeout-minutes: 325
         env:
           PYTHONUNBUFFERED: '1'

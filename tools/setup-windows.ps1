@@ -35,12 +35,16 @@ function Run([string]$Exe, [string[]]$Arguments) {
 # On CI use only native Windows, Git and host Python; Craft supplies Unix tools.
 function Set-CIPath {
     $python = Get-Command python.exe -CommandType Application -ErrorAction Stop | Select-Object -First 1
-    $git = Get-Command git.exe -CommandType Application -ErrorAction Stop | Select-Object -First 1
     $pythonDir = Split-Path -Parent $python.Source
-    $gitDir = Split-Path -Parent $git.Source
+    # Git for Windows exposes a native launcher in cmd; bin includes sh.exe.
+    # Do not reuse the directory of the inherited git.exe.
+    $gitDir = Join-Path $env:ProgramFiles 'Git\cmd'
+    if (-not (Test-Path -LiteralPath (Join-Path $gitDir 'git.exe') -PathType Leaf)) {
+        throw 'Git for Windows native cmd launcher not found on hosted runner.'
+    }
     $paths = @(
         $pythonDir,(Join-Path $pythonDir 'Scripts'),
-        $gitDir,(Join-Path $env:ProgramFiles 'Git\cmd'),
+        $gitDir,
         "$env:SystemRoot\System32",$env:SystemRoot,
         "$env:SystemRoot\System32\Wbem",
         "$env:SystemRoot\System32\WindowsPowerShell\v1.0"
@@ -52,6 +56,10 @@ function Set-CIPath {
             throw "Unexpected host build tool on isolated CI PATH: $($foreign.Source)"
         }
     }
+    Write-Host "CI Git: $((Get-Command git.exe -CommandType Application).Source)"
+    Write-Host "CI PATH: $env:Path"
+    & (Join-Path $gitDir 'git.exe') --version
+    if ($LASTEXITCODE -ne 0) { throw 'Git cmd launcher failed.' }
     Write-Host 'CI PATH isolated from preinstalled MinGW/MSYS/GNU tools.'
 }
 function Refresh-Path {
