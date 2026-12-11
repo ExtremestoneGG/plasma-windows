@@ -69,7 +69,7 @@ jobs:
             $null = [System.Management.Automation.Language.Parser]::ParseFile($file,[ref]$tokens,[ref]$parseErrors)
             if ($parseErrors.Count) { $parseErrors | Out-Host; throw "Syntax validation failed: $file" }
           }
-      - name: Compile Qt, KDE Frameworks and Plasma
+      - name: Compile Qt, KDE Frameworks and Plasma (isolated native PATH)
         timeout-minutes: 325
         env:
           PYTHONUNBUFFERED: '1'

@@ -30,7 +30,32 @@ function Run([string]$Exe, [string[]]$Arguments) {
     & $Exe @Arguments
     if ($LASTEXITCODE -ne 0) { throw "$Exe failed: exit $LASTEXITCODE" }
 }
+# Hosted runners ship incompatible GNU tools. Craft's BashShell.execute
+# resolves executable names against Windows PATH before invoking its own bash.
+# On CI use only native Windows, Git and host Python; Craft supplies Unix tools.
+function Set-CIPath {
+    $python = Get-Command python.exe -CommandType Application -ErrorAction Stop | Select-Object -First 1
+    $git = Get-Command git.exe -CommandType Application -ErrorAction Stop | Select-Object -First 1
+    $pythonDir = Split-Path -Parent $python.Source
+    $gitDir = Split-Path -Parent $git.Source
+    $paths = @(
+        $pythonDir,(Join-Path $pythonDir 'Scripts'),
+        $gitDir,(Join-Path $env:ProgramFiles 'Git\cmd'),
+        "$env:SystemRoot\System32",$env:SystemRoot,
+        "$env:SystemRoot\System32\Wbem",
+        "$env:SystemRoot\System32\WindowsPowerShell\v1.0"
+    )
+    $env:Path = ($paths | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -Unique) -join ';'
+    foreach ($name in @('make.exe','mingw32-make.exe','sh.exe','gcc.exe','g++.exe','bash.exe')) {
+        $foreign = Get-Command $name -CommandType Application -ErrorAction SilentlyContinue
+        if ($foreign -and $name -ne 'bash.exe') {
+            throw "Unexpected host build tool on isolated CI PATH: $($foreign.Source)"
+        }
+    }
+    Write-Host 'CI PATH isolated from preinstalled MinGW/MSYS/GNU tools.'
+}
 function Refresh-Path {
+    if ($env:GITHUB_ACTIONS -eq 'true') { Set-CIPath; return }
     $env:Path = "$tools\Git\cmd;$tools\Python;$tools\Python\Scripts;$env:Path;" +
         [Environment]::GetEnvironmentVariable('Path','Machine') + ';' +
         [Environment]::GetEnvironmentVariable('Path','User')
