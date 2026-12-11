@@ -1,0 +1,115 @@
+name: Plasma Windows x64 - cloud build
+on:
+  workflow_dispatch:
+  push:
+    branches: [master]
+    paths:
+      - '.github/workflows/plasma-cloud-build.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: plasma-cloud-build
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: windows-2022
+    timeout-minutes: 360
+    defaults:
+      run:
+        shell: powershell
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Prepare Windows build volume
+        id: volume
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $volumes = @(Get-CimInstance Win32_LogicalDisk -Filter "DriveType=3" | Where-Object { $_.DeviceID -in @('C:','D:') } | Sort-Object FreeSpace -Descending)
+          $volumes | Select-Object DeviceID, @{n='FreeGiB';e={[math]::Round($_.FreeSpace/1GB,1)}} | Format-Table | Out-Host
+          $volume = $volumes | Where-Object { $_.FreeSpace -ge 40GB } | Select-Object -First 1
+          if (-not $volume) { throw 'No Windows runner volume has the 40 GiB minimum required by setup-windows.ps1.' }
+          $letter = $volume.DeviceID.Substring(0,1)
+          $root = $volume.DeviceID + '\Projects'
+          New-Item -ItemType Directory -Force -Path $root | Out-Null
+          Add-Content -LiteralPath $env:GITHUB_OUTPUT -Value "root=$root" -Encoding UTF8
+          Add-Content -LiteralPath $env:GITHUB_OUTPUT -Value "drive=$letter" -Encoding UTF8
+          # Relocate only the temporary CI checkout, not the repository or the user's PC.
+          if ($letter -ne 'D') {
+            foreach ($f in Get-ChildItem .\tools -Recurse -File | Where-Object { $_.Extension -in '.ps1','.cmd','.py','.bat' }) {
+              $s = [IO.File]::ReadAllText($f.FullName)
+              $updated = $s.Replace('D:\',($letter + ':\')).Replace('D:/',($letter + ':/')).Replace('Get-PSDrive -Name D',('Get-PSDrive -Name ' + $letter))
+              if ($updated -ne $s) {
+                [IO.File]::WriteAllText($f.FullName,$updated,(New-Object Text.UTF8Encoding($false)))
+              }
+            }
+          }
+          $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\vswhere.exe'
+          $vs = & $vswhere -latest -products '*' -version '[17.0,18.0)' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+          if (-not $vs) { throw 'MSVC 2022 x64 not found on hosted runner.' }
+          Write-Host "Using Visual Studio: $vs"
+      - name: Restore downloaded sources
+        id: archives
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ steps.volume.outputs.root }}\CraftRoot\download\archives
+          key: plasma-win2022-sources-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: |
+            plasma-win2022-sources-
+      - name: Validate Windows PowerShell entry points
+        run: |
+          $ErrorActionPreference = 'Stop'
+          foreach ($name in @('start-progress.ps1','setup-windows.ps1','build-plasma.ps1','install-dbus-interfaces.ps1')) {
+            $file = (Get-Item -LiteralPath (Join-Path '.\tools' $name)).FullName
+            $tokens = $null
+            $parseErrors = $null
+            $null = [System.Management.Automation.Language.Parser]::ParseFile($file,[ref]$tokens,[ref]$parseErrors)
+            if ($parseErrors.Count) { $parseErrors | Out-Host; throw "Syntax validation failed: $file" }
+          }
+      - name: Compile Qt, KDE Frameworks and Plasma
+        timeout-minutes: 325
+        env:
+          PYTHONUNBUFFERED: '1'
+          VSLANG: '1033'
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $root = '${{ steps.volume.outputs.root }}'
+          $logs = Join-Path $root 'PlasmaLogs'
+          New-Item -ItemType Directory -Force -Path $logs | Out-Null
+          $env:PLASMA_PROGRESS_FILE = Join-Path $logs 'progress.txt'
+          $env:CRAFT_LOG_FILE = Join-Path $logs 'craft-ci.log'
+          & powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\tools\setup-windows.ps1 -SourceRoot (Get-Location).Path
+          if ($LASTEXITCODE -ne 0) { throw "Plasma build failed: $LASTEXITCODE" }
+          $checkpoint = Get-Content -LiteralPath $env:PLASMA_PROGRESS_FILE -Tail 1
+          if ($checkpoint -notmatch '^28\|') { throw 'Final build checkpoint missing.' }
+          if (-not (Test-Path '.\vm-package\plasma-vm.zip')) { throw 'Verified runtime archive missing.' }
+          Get-FileHash '.\vm-package\plasma-vm.zip' -Algorithm SHA256 | Format-List | Out-Host
+      - name: Save source cache for retries
+        if: ${{ always() && steps.volume.outcome == 'success' }}
+        uses: actions/cache/save@v4
+        continue-on-error: true
+        with:
+          path: ${{ steps.volume.outputs.root }}\CraftRoot\download\archives
+          key: plasma-win2022-sources-${{ github.run_id }}-${{ github.run_attempt }}
+      - name: Upload diagnostic logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: plasma-build-logs-${{ github.run_attempt }}
+          path: |
+            ${{ steps.volume.outputs.root }}\PlasmaLogs\*.log
+            ${{ steps.volume.outputs.root }}\PlasmaLogs\*.txt
+          if-no-files-found: warn
+          retention-days: 7
+      - name: Upload verified experimental runtime
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: plasma-windows-x64-experimental
+          path: vm-package/plasma-vm.zip
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 7
